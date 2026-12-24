@@ -1,3 +1,9 @@
+import { Fragment, type ReactNode } from "react";
+
+/** A whole translated sentence with elements in the middle: `{name}` placeholders are replaced by `parts[name]`. */
+export const rich = (text: string, parts: Record<string, ReactNode>): ReactNode[] =>
+  text.split(/\{(\w+)\}/g).map((s, i) => <Fragment key={i}>{i % 2 ? parts[s] : s}</Fragment>);
+
 /** Indeterminate or measured activity bar. */
 const STATUS_LABEL: Record<string, string> = {
   "in-progress": "En curso",

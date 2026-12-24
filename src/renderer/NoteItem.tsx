@@ -2,6 +2,7 @@ import type { DragEvent } from "react";
 import type { Note } from "../shared";
 import { Ellipsis, Lock, GitBranch, GitPullRequest, GripVertical, Icon, Monitor, Pencil, SquareTerminal, type LucideIcon } from "./icons";
 import { fmtDate, noteExcerpt, noteTitle, SOURCE_LABEL } from "./notesLogic";
+import { t } from "../i18n/index.ts";
 
 // One note in the collection, as a card or as a compact row. Selecting and the actions menu are real buttons (not hover-only).
 
@@ -11,7 +12,7 @@ export function SourceTag({ source }: { source: Note["source"] }) {
   return (
     <span className="nt-src">
       <Icon icon={SOURCE_ICON[source]} size={14} />
-      {SOURCE_LABEL[source]}
+      {t(SOURCE_LABEL[source])}
     </span>
   );
 }
@@ -51,7 +52,7 @@ export interface NoteItemProps {
 }
 
 export function NoteItem({ n, view, selected, canReorder, over, onSelect, onMenu, onDragStart, onDragOver, onDrop, onDragEnd }: NoteItemProps) {
-  const title = n.isPrivate && !n.title.trim() ? "Nota privada" : noteTitle(n);
+  const title = n.isPrivate && !n.title.trim() ? t("Nota privada") : noteTitle(n);
   const excerpt = n.isPrivate ? "" : noteExcerpt(n);
   const grabStart = (e: DragEvent<HTMLElement>) => {
     const card = e.currentTarget.closest("li");
@@ -76,12 +77,12 @@ export function NoteItem({ n, view, selected, canReorder, over, onSelect, onMenu
     >
       <div className="nt-top">
         {canReorder && (
-          <span className="nt-grip" draggable onDragStart={grabStart} onDragEnd={onDragEnd} title="Arrastrá desde el asa para reordenar" aria-label="Asa para reordenar: arrastrá, o usá Mover arriba / Mover abajo en el menú">
+          <span className="nt-grip" draggable onDragStart={grabStart} onDragEnd={onDragEnd} title={t("Arrastrá desde el asa para reordenar")} aria-label={t("Asa para reordenar: arrastrá, o usá Mover arriba / Mover abajo en el menú")}>
             <Icon icon={GripVertical} size={16} />
           </span>
         )}
         <SourceTag source={n.source} />
-        <button type="button" className="nt-iconbtn" aria-label={`Acciones de la nota: ${title}`} aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onMenu(r.left, r.bottom + 4, e.currentTarget); }}>
+        <button type="button" className="nt-iconbtn" aria-label={t("Acciones de la nota: {title}", { title })} aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onMenu(r.left, r.bottom + 4, e.currentTarget); }}>
           <Icon icon={Ellipsis} size={16} />
         </button>
       </div>

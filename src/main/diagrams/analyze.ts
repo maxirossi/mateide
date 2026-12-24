@@ -9,6 +9,7 @@ import { buildCodeGraph, loadTsPaths, type AnalyzedFile } from "./codeGraph";
 import { insideRoot, takeInventory } from "./inventory";
 import { extractFacts, JS_ANALYZER_VERSION, type FileFacts } from "./jsExtractor";
 import { SCHEMA_VERSION, validateSnapshot } from "./validate";
+import { t as tr } from "../../i18n/index.ts";
 
 // The whole static pipeline (inventory → extraction → normalisation/validation). It runs in a worker thread; `report` sends progress.
 // Nothing here executes or imports code from the analysed repo, and nothing is written inside it.
@@ -35,7 +36,7 @@ export const repoIdOf = (root: string) => hashOf(realpathSync(root)).slice(0, 16
 
 export function normalizeScope(scope: string[]): string[] {
   const out = scope.map((s) => s.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "")).filter((s) => s && s !== ".");
-  if (out.some((s) => s.split("/").includes("..") || s.startsWith("/"))) throw new Error("Alcance inválido: debe ser una carpeta dentro del repositorio.");
+  if (out.some((s) => s.split("/").includes("..") || s.startsWith("/"))) throw new Error(tr("Alcance inválido: debe ser una carpeta dentro del repositorio."));
   return [...new Set(out)].sort();
 }
 
@@ -43,9 +44,9 @@ export function analyze(root: string, req: DiagramRequest, report: Reporter, can
   const limits: DiagramLimits = { ...DEFAULT_DIAGRAM_LIMITS, ...(req.limits ?? {}) };
   const scope = normalizeScope(req.scope);
   const realRoot = realpathSync(root);
-  report("inventory", "Explorando archivos…", {});
+  report("inventory", tr("Explorando archivos…"), {});
   const inv = takeInventory(root, scope, limits, cancelled);
-  report("inventory", `${inv.files.length} archivos para analizar`, { scanned: inv.scanned, files: inv.files.length });
+  report("inventory", tr("{n} archivos para analizar", { n: inv.files.length }), { scanned: inv.scanned, files: inv.files.length });
   if (cancelled()) throw new Error("cancelled");
 
   const warnings = [...inv.warnings];
@@ -70,11 +71,11 @@ export function analyze(root: string, req: DiagramRequest, report: Reporter, can
     } catch {
       readErrors += 1;
     }
-    if (read % 200 === 0) report("extract", "Leyendo archivos…", { read });
+    if (read % 200 === 0) report("extract", tr("Leyendo archivos…"), { read });
   }
-  if (readErrors) warnings.push(`${readErrors} archivo(s) no se pudieron leer.`);
+  if (readErrors) warnings.push(tr("{readErrors} archivo(s) no se pudieron leer.", { readErrors }));
 
-  report("extract", "Analizando código…", { read });
+  report("extract", tr("Analizando código…"), { read });
   const analyzed: AnalyzedFile[] = [];
   const configs: { rel: string; text: string }[] = [];
   let done = 0;
@@ -88,15 +89,15 @@ export function analyze(root: string, req: DiagramRequest, report: Reporter, can
     try {
       facts = extractFacts(rel, t.text);
     } catch (e) {
-      warnings.push(`${rel}: no se pudo analizar (${e instanceof Error ? e.message : "error"}).`);
+      warnings.push(tr("{rel}: no se pudo analizar ({v}).", { rel, v: e instanceof Error ? e.message : tr("error") }));
       continue;
     }
     analyzed.push({ rel, hash: t.hash, facts });
     done += 1;
-    if (done % 100 === 0) report("extract", "Analizando código…", { analyzed: done, of: inv.files.length });
+    if (done % 100 === 0) report("extract", tr("Analizando código…"), { analyzed: done, of: inv.files.length });
   }
 
-  report("normalize", "Organizando el grafo…", { analyzed: done });
+  report("normalize", tr("Organizando el grafo…"), { analyzed: done });
   let parts;
   const analyzerVersions: Record<string, string> = { schema: String(SCHEMA_VERSION) };
   if (req.view === "code") {
@@ -125,8 +126,8 @@ export function analyze(root: string, req: DiagramRequest, report: Reporter, can
     parts = buildArchGraph(archFiles, specs, docs);
     analyzerVersions["js-ts"] = JS_ANALYZER_VERSION;
     analyzerVersions.arch = ARCH_ANALYZER_VERSION;
-    if (parts.nodes.length === 0) warnings.push("No se encontraron manifiestos (package.json), Dockerfile ni Compose en el alcance elegido: no hay arquitectura que mostrar.");
-    warnings.push("La vista Arquitectura solo lee package.json, Dockerfile, Compose, imports de clientes conocidos y README/docs. No analiza Kubernetes, Terraform ni lenguajes sin adaptador.");
+    if (parts.nodes.length === 0) warnings.push(tr("No se encontraron manifiestos (package.json), Dockerfile ni Compose en el alcance elegido: no hay arquitectura que mostrar."));
+    warnings.push(tr("La vista Arquitectura solo lee package.json, Dockerfile, Compose, imports de clientes conocidos y README/docs. No analiza Kubernetes, Terraform ni lenguajes sin adaptador."));
   }
   warnings.push(...parts.warnings);
   manifest.sort((a, c) => (a.relativePath < c.relativePath ? -1 : 1));
@@ -143,7 +144,7 @@ export function analyze(root: string, req: DiagramRequest, report: Reporter, can
       changed.push(m.relativePath);
     }
   }
-  if (changed.length) warnings.push(`${changed.length} archivo(s) cambiaron mientras se analizaba (${changed.slice(0, 3).join(", ")}${changed.length > 3 ? "…" : ""}): el resultado puede mezclar dos versiones. Volvé a generarlo.`);
+  if (changed.length) warnings.push(tr("{n} archivo(s) cambiaron mientras se analizaba ({v}{v2}): el resultado puede mezclar dos versiones. Volvé a generarlo.", { n: changed.length, v: changed.slice(0, 3).join(", "), v2: changed.length > 3 ? "…" : "" }));
 
   const git = gitInfo(root);
   const fingerprint = hashOf(JSON.stringify({ v: analyzerVersions, view: req.view, detail: req.detail, scope, files: manifest.map((m) => [m.relativePath, m.hash]), lim: limits }));
@@ -171,14 +172,14 @@ export function analyze(root: string, req: DiagramRequest, report: Reporter, can
       analyzedFiles: analyzed.length,
       skippedFiles: inv.skipped,
       unsupportedFiles: inv.unsupported,
-      partial: inv.partial || changed.length > 0 || parts.warnings.some((w) => w.includes("límite")),
+      partial: inv.partial || changed.length > 0 || parts.warnings.some((w) => w.includes(tr("límite"))),
       warnings,
       changedDuringAnalysis: changed,
     },
   };
   const scopeAllows = (rel: string) => scope.length === 0 || scope.some((s) => rel === s || rel.startsWith(`${s}/`)) || rel === "README.md" || rel === "ARCHITECTURE.md" || rel.startsWith("docs/");
   const problems = validateSnapshot(snap, scopeAllows);
-  if (problems.length) throw new Error(`El resultado no pasó la validación: ${problems.slice(0, 3).join("; ")}`);
+  if (problems.length) throw new Error(tr("El resultado no pasó la validación: {v}", { v: problems.slice(0, 3).join("; ") }));
   return snap;
 }
 

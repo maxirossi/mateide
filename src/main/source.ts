@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { BranchesResult } from "../shared";
+import { t } from "../i18n/index.ts";
 
 // Where repo files are read from: the working tree (ref = null) or a branch's committed state via git objects.
 // Viewing a branch never runs checkout and never touches the working tree.
@@ -120,6 +121,6 @@ export function listBranches(root: string): BranchesResult {
       .map((ref) => ({ ref, name: ref.replace(/^refs\/(heads|remotes)\//, ""), remote: ref.startsWith("refs/remotes/") }));
     return { ok: true, current, branches };
   } catch {
-    return { ok: false, error: "No se pudo leer los branches (¿es un repo git?)." };
+    return { ok: false, error: t("No se pudo leer los branches (¿es un repo git?).") };
   }
 }

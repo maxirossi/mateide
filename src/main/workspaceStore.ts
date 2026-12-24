@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { app } from "electron";
+import { t } from "../i18n/index.ts";
 
 // Local persistence of Workspaces (cards over git worktrees): which worktrees were adopted, their name and whether they are archived. Local to this machine and user; it never goes inside the repo, and
 // it holds no code or evidence. A worktree is identified by its git admin name (`.git/worktrees/<name>`), not by its path
@@ -31,7 +32,7 @@ function read(): FileShape {
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8"));
     if (parsed?.version === 1 && parsed.repos && typeof parsed.repos === "object") return parsed as FileShape;
-    throw new Error("formato desconocido");
+    throw new Error(t("formato desconocido"));
   } catch (e) {
     // Never overwrite what cannot be read: move it aside so nothing is silently lost.
     try {
@@ -39,7 +40,7 @@ function read(): FileShape {
     } catch {
       /* nothing else to do */
     }
-    problem = `workspaces.json no se pudo leer (${e instanceof Error ? e.message : String(e)}); se guardó una copia aparte y se empezó vacío.`;
+    problem = t("workspaces.json no se pudo leer ({v}); se guardó una copia aparte y se empezó vacío.", { v: e instanceof Error ? e.message : String(e) });
     return { version: 1, repos: {} };
   }
 }

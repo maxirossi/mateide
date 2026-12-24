@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { TokenBuckets, UsageAgent, UsageReport, UsageSession } from "../shared";
 import { projectDir, readLines } from "./transcript";
+import { t as tr } from "../i18n/index.ts";
 
 // Token spend read from Claude Code transcripts. Read-only, local, no network.
 // Claude writes one transcript line per content block of a response and every one of them repeats the response's `usage`
@@ -117,7 +118,7 @@ const cache = new Map<string, { key: string; session: UsageSession }>();
 /** Spend of every indexed session of the repo, newest first. Parsed again only when the transcript or its subagents changed. */
 export function usageReport(root: string): UsageReport {
   const dir = projectDir(root);
-  if (!existsSync(dir)) return { ok: false, error: `No hay transcripts de Claude Code para ${root}` };
+  if (!existsSync(dir)) return { ok: false, error: tr("No hay transcripts de Claude Code para {root}", { root }) };
   const sessions: UsageSession[] = [];
   for (const f of readdirSync(dir)) {
     if (!f.endsWith(".jsonl")) continue;

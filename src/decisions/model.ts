@@ -1,4 +1,5 @@
 import type { Attention, AttentionKind, AttentionStatus, ObservedAgent, ObservedSession } from "../shared";
+import { t } from "../i18n/index.ts";
 import { wsId, wsLabel } from "../renderer/missionModel";
 import { decisionId, isManualId } from "./identity";
 import { cleanCopy } from "./schema";
@@ -61,6 +62,8 @@ const RECOMMENDED = /\((?:recommended|recomendad[oa])\)|\brecomendad[oa]\b\s*[:)
 export const isRecommended = (label: string, description?: string): boolean => RECOMMENDED.test(label) || RECOMMENDED.test(description ?? "");
 
 const agentLabelOf = (a: ObservedAgent | undefined): string => (!a ? "agente desconocido" : a.kind === "main" ? "principal" : a.agentType.value ?? "agente");
+/** The fixed values of `agentLabel` are compared and persisted: translate them only where they are shown. */
+export const agentText = (label: string): string => (label === "agente desconocido" ? t("agente desconocido") : label === "principal" ? t("principal") : label === "agente" ? t("agente") : label);
 const clip = (s: string, n: number) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
 export const workStatusOf = (r: PersonalRecord | null, now: number): { work: WorkStatus; snoozed: boolean; snoozedUntil: number | null } => {
@@ -98,7 +101,7 @@ function merge(base: Omit<Decision, "personal" | "priority" | "work" | "investig
 }
 
 const fromCopy = (id: string, c: ObservedCopy, rec: PersonalRecord, session: ObservedSession | null, now: number): Decision => merge({
-  id, origin: "observed", confidence: c.confidence, kind: c.kind, title: clip(c.questions[0]?.text || c.excerpt || "(sin texto)", 140), questions: c.questions, excerpt: c.excerpt, alternatives: c.alternatives,
+  id, origin: "observed", confidence: c.confidence, kind: c.kind, title: clip(c.questions[0]?.text || c.excerpt || t("(sin texto)"), 140), questions: c.questions, excerpt: c.excerpt, alternatives: c.alternatives,
   optionCount: c.questions.reduce((n, q) => n + q.options.length, 0) || c.alternatives.length, recommended: recommendedOf(c.questions, c.alternatives), sessionKey: c.sessionKey, attentionId: c.attentionId, agentId: c.agentId, agentLabel: c.agentLabel,
   session, worktreeId: session ? wsId(session) : null, workspace: c.worktree ?? "worktree desconocido", branch: c.branch ?? null, eventAt: c.eventAt > 0 ? c.eventAt : null,
   observed: { status: "unavailable", live: false, processEnded: false, source: c.source, closedAt: null, lastSeen: rec.lastSeen?.status ?? null },
@@ -110,7 +113,7 @@ const fromManual = (id: string, m: ManualContent, rec: PersonalRecord, sessions:
     id, origin: "manual", confidence: "manual", kind: "manual", title: clip(m.title, 140), questions: [{ text: m.question, multiSelect: false, options: m.options }], excerpt: "", alternatives: m.options.map((o) => o.label),
     optionCount: m.options.length, recommended: null, sessionKey: m.sessionKey ?? null, attentionId: null, agentId: null, agentLabel: "—", session,
     worktreeId: session ? wsId(session) : null, workspace: m.workspace ?? (session ? wsLabel(session) : "—"), branch: session?.branch.value ?? null, eventAt: null,
-    observed: { status: "none", live: false, processEnded: false, source: "Decisión creada a mano: no proviene de una sesión.", closedAt: null, lastSeen: null },
+    observed: { status: "none", live: false, processEnded: false, source: t("Decisión creada a mano: no proviene de una sesión."), closedAt: null, lastSeen: null },
   }, rec, now);
 };
 
@@ -127,7 +130,7 @@ export function buildDecisions({ root, sessions, records, now }: BuildInput): De
       const agent = s.agents.find((x) => x.id === a.agentId);
       const alts = a.alternatives;
       const d = merge({
-        id, origin: "observed", confidence: a.confidence, kind: a.kind, title: clip(a.questions[0]?.text || a.excerpt.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).at(-1) || "(sin texto)", 140),
+        id, origin: "observed", confidence: a.confidence, kind: a.kind, title: clip(a.questions[0]?.text || a.excerpt.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).at(-1) || t("(sin texto)"), 140),
         questions: a.questions, excerpt: a.excerpt, alternatives: alts, optionCount: a.questions.reduce((n, q) => n + q.options.length, 0) || alts.length, recommended: recommendedOf(a.questions, alts),
         sessionKey: s.key, attentionId: a.id, agentId: a.agentId, agentLabel: agentLabelOf(agent), session: s,
         worktreeId: wsId(s), workspace: wsLabel(s), branch: s.branch.value ?? null, eventAt: Number.isFinite(a.eventAt) && a.eventAt > 0 ? a.eventAt : null,

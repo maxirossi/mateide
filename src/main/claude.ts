@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "n
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { DelegationReason, LiveAgent, LiveProcess, LiveResult, LiveSession, LiveStatus, LiveStopResult, SessionSummary, SessionsResult, SessionTrace, TraceEvent, TraceResult } from "../shared";
+import { t as tr, getLang } from "../i18n/index.ts";
 
 // Reads Claude Code transcripts (~/.claude/projects/<encoded-repo>/<session>.jsonl and <session>/subagents/*): the sessions
 // and subagents of a repo, live and past. Read-only, no network. Each poll only re-reads the files that changed.
@@ -288,7 +289,7 @@ export async function allTraces(root: string): Promise<SessionTrace[]> {
 
 export function listSessions(root: string): Promise<SessionsResult> {
   return once(`list:${root}`, async (): Promise<SessionsResult> => {
-    if (!existsSync(projectDir(root))) return { ok: false, error: "Todavía no hay sesiones de Claude Code para este repo." };
+    if (!existsSync(projectDir(root))) return { ok: false, error: tr("Todavía no hay sesiones de Claude Code para este repo.") };
     const sessions: SessionSummary[] = [];
     for (const t of await allTraces(root)) if (t.summary.turns > 0 || t.summary.toolCalls > 0) sessions.push(t.summary);
     sessions.sort((a, b) => b.mtimeMs - a.mtimeMs);
@@ -297,16 +298,16 @@ export function listSessions(root: string): Promise<SessionsResult> {
 }
 
 export function loadTrace(root: string, id: string): TraceResult {
-  if (!SESSION_ID.test(id)) return { ok: false, error: "Id de sesión inválido" };
+  if (!SESSION_ID.test(id)) return { ok: false, error: tr("Id de sesión inválido") };
   const trace = loadParsed(root, id);
-  return trace ? { ok: true, trace } : { ok: false, error: "Sesión no encontrada" };
+  return trace ? { ok: true, trace } : { ok: false, error: tr("Sesión no encontrada") };
 }
 
 // ---------- live ----------
 
 
 
-const agentCache = new Map<string, { mtimeMs: number; size: number; agent: LiveAgent }>();
+const agentCache = new Map<string, { mtimeMs: number; size: number; lang: string; agent: LiveAgent }>();
 const titleCache = new Map<string, { mtimeMs: number; title: string; branch: string; cwd: string }>();
 
 const tail = (p: unknown) => String(p ?? "").split("/").slice(-2).join("/");
@@ -316,7 +317,7 @@ function commandLabel(command: string, description: unknown): string {
   const c = command.trim();
   if (/\b(mvn|mvnw|\.\/mvnw)\b/.test(c)) {
     const goal = /\b(test|verify|package|install|compile|clean)\b/.exec(c)?.[1];
-    const what = goal === "test" || goal === "verify" ? "tests" : goal === "compile" ? "compilación" : goal === "package" || goal === "install" ? "empaquetado" : goal ?? "";
+    const what = goal === "test" || goal === "verify" ? "tests" : goal === "compile" ? tr("compilación") : goal === "package" || goal === "install" ? tr("empaquetado") : goal ?? "";
     return `Maven${what ? ` · ${what}` : ""}`;
   }
   if (/\b(gradlew?|\.\/gradlew)\b/.test(c)) return `Gradle${/\btest\b/.test(c) ? " · tests" : ""}`;
@@ -332,24 +333,24 @@ function commandLabel(command: string, description: unknown): string {
 function humanStep(name: string, input: Json): string {
   switch (name) {
     case "Read":
-      return `Leyendo ${tail(input.file_path)}`;
+      return tr("Leyendo {v}", { v: tail(input.file_path) });
     case "Edit":
     case "MultiEdit":
     case "Write":
-      return `Editando ${tail(input.file_path)}`;
+      return tr("Editando {v}", { v: tail(input.file_path) });
     case "Bash":
       return commandLabel(String(input.command ?? ""), input.description);
     case "Grep":
-      return `Buscando "${clip(String(input.pattern ?? ""), 40)}"`;
+      return tr("Buscando \"{v}\"", { v: clip(String(input.pattern ?? ""), 40) });
     case "Glob":
-      return `Buscando archivos ${clip(String(input.pattern ?? ""), 40)}`;
+      return tr("Buscando archivos {v}", { v: clip(String(input.pattern ?? ""), 40) });
     case "Agent":
     case "Task":
-      return `Delegando a ${input.subagent_type ?? "otro agente"}`;
+      return tr("Delegando a {v}", { v: input.subagent_type ?? tr("otro agente") });
     case "SubagentHandback":
-      return "Entregó su informe";
+      return tr("Entregó su informe");
     case "TodoWrite":
-      return "Actualizando su lista de pasos";
+      return tr("Actualizando su lista de pasos");
     default:
       return name;
   }
@@ -373,7 +374,7 @@ function readAgent(dir: string, metaFile: string): LiveAgent | null {
     return null;
   }
   const stamp = Math.max(st.mtimeMs, metaMtime);
-  if (cached && cached.mtimeMs === stamp && cached.size === st.size) return cached.agent;
+  if (cached && cached.mtimeMs === stamp && cached.size === st.size && cached.lang === getLang()) return cached.agent;
 
   let meta: Json;
   try {
@@ -453,7 +454,7 @@ function readAgent(dir: string, metaFile: string): LiveAgent | null {
     recent: recent.slice(-12),
     brief: clip(brief, 1500),
   };
-  agentCache.set(jsonl, { mtimeMs: stamp, size: st.size, agent });
+  agentCache.set(jsonl, { mtimeMs: stamp, size: st.size, lang: getLang(), agent });
   return agent;
 }
 
@@ -546,7 +547,7 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catc
  * killing the wrong process is worse than not stopping.
  */
 export async function stopSession(sessionId: string, cwd: string): Promise<LiveStopResult> {
-  if (!UUID.test(sessionId)) return { ok: false, message: "Identificador de sesión inválido.", pids: [] };
+  if (!UUID.test(sessionId)) return { ok: false, message: tr("Identificador de sesión inválido."), pids: [] };
   const { execFile } = await import("node:child_process");
   const list: string = await new Promise((resolve) => execFile("ps", ["-u", String(process.getuid?.() ?? ""), "-o", "pid=,args="], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }, (e, out) => resolve(e ? "" : String(out))));
   const procs = list.split("\n").map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter((m): m is RegExpExecArray => !!m).map((m) => ({ pid: Number(m[1]), args: m[2] })).filter((p) => p.pid !== process.pid);
@@ -554,16 +555,16 @@ export async function stopSession(sessionId: string, cwd: string): Promise<LiveS
   if (found.length === 0 && cwd && existsSync("/proc/self")) {
     const sameDir = procs.filter((p) => isClaudeCli(p.args) && !/\s-p(\s|$)|--print/.test(p.args)).filter((p) => { try { return readlinkSync(`/proc/${p.pid}/cwd`) === cwd; } catch { return false; } });
     if (sameDir.length === 1) found = sameDir;
-    else if (sameDir.length > 1) return { ok: false, message: `Hay ${sameDir.length} sesiones de Claude en esa carpeta y no puedo saber cuál es: detenela desde su terminal.`, pids: [] };
+    else if (sameDir.length > 1) return { ok: false, message: tr("Hay {n} sesiones de Claude en esa carpeta y no puedo saber cuál es: detenela desde su terminal.", { n: sameDir.length }), pids: [] };
   }
-  if (found.length === 0) return { ok: false, message: "No encontré el proceso de esa sesión (puede haber terminado, o correr en otra máquina).", pids: [] };
-  if (found.length > 1) return { ok: false, message: `Encontré ${found.length} procesos que coinciden con la sesión; no detengo ninguno para no equivocarme.`, pids: found.map((p) => p.pid) };
+  if (found.length === 0) return { ok: false, message: tr("No encontré el proceso de esa sesión (puede haber terminado, o correr en otra máquina)."), pids: [] };
+  if (found.length > 1) return { ok: false, message: tr("Encontré {n} procesos que coinciden con la sesión; no detengo ninguno para no equivocarme.", { n: found.length }), pids: found.map((p) => p.pid) };
   const pid = found[0].pid;
   try {
     process.kill(pid, "SIGINT");
   } catch (e) {
-    return { ok: false, message: `No se pudo interrumpir el proceso ${pid}: ${e instanceof Error ? e.message : "error"}.`, pids: [pid] };
+    return { ok: false, message: tr("No se pudo interrumpir el proceso {pid}: {v}.", { pid, v: e instanceof Error ? e.message : tr("error") }), pids: [pid] };
   }
   setTimeout(() => { if (alive(pid)) { try { process.kill(pid, "SIGTERM"); } catch { /* already gone */ } } }, 5_000);
-  return { ok: true, message: "Sesión interrumpida.", pids: [pid] };
+  return { ok: true, message: tr("Sesión interrumpida."), pids: [pid] };
 }

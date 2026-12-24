@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join, relative, isAbsolute } from "node:path";
 import { clip, projectDir, readLines, textOf } from "./transcript";
+import { t as tr } from "../i18n/index.ts";
 
 // A hand-off for continuing a long session in a fresh one: built from the transcript with no model call, so it is instant, free and
 // predictable. It carries the goal, the latest requests, how the last turn ended, the files touched,
@@ -24,9 +25,9 @@ function humanText(o: Json): string | null {
 }
 
 export function buildHandoff(root: string, cwd: string | null, sessionId: string, contextTokens?: number): HandoffResult {
-  if (!SESSION_ID.test(sessionId)) return { ok: false, error: "Id de sesión inválido" };
+  if (!SESSION_ID.test(sessionId)) return { ok: false, error: tr("Id de sesión inválido") };
   const file = [cwd, root].filter((x): x is string => !!x).map((d) => join(projectDir(d), `${sessionId}.jsonl`)).find((f) => existsSync(f));
-  if (!file) return { ok: false, error: "No se encontró el transcript de la sesión" };
+  if (!file) return { ok: false, error: tr("No se encontró el transcript de la sesión") };
   const lines = readLines(file);
 
   const prompts: string[] = [];
@@ -61,19 +62,19 @@ export function buildHandoff(root: string, cwd: string | null, sessionId: string
       }
     }
   }
-  if (prompts.length === 0) return { ok: false, error: "La sesión no tiene mensajes para resumir" };
+  if (prompts.length === 0) return { ok: false, error: tr("La sesión no tiene mensajes para resumir") };
 
   const out: string[] = [];
-  out.push(`Retomá el trabajo de una sesión anterior${title ? ` («${clip(title, 100)}»)` : ""} que se cerró por tener demasiado contexto${contextTokens ? ` (~${Math.round(contextTokens / 1000)}k tokens)` : ""}. Este es el resumen; no repitas lo ya hecho.`);
+  out.push(tr("Retomá el trabajo de una sesión anterior{v} que se cerró por tener demasiado contexto{v2}. Este es el resumen; no repitas lo ya hecho.", { v: title ? tr(" («{v}»)", { v: clip(title, 100) }) : "", v2: contextTokens ? tr(" (~{v}k tokens)", { v: Math.round(contextTokens / 1000) }) : "" }));
   out.push("");
-  if (branch) out.push(`**Rama:** ${branch}`);
-  out.push("", "**Objetivo inicial**", clip(prompts.find((p) => p.length >= 15) ?? prompts[0], 1500)) // a bare "." or "dale" is not a goal;
+  if (branch) out.push(tr("**Rama:** {branch}", { branch }));
+  out.push("", tr("**Objetivo inicial**"), clip(prompts.find((p) => p.length >= 15) ?? prompts[0], 1500)) // a bare "." or "dale" is not a goal;
   if (prompts.length > 1) {
-    out.push("", "**Últimos pedidos (del más viejo al más nuevo)**");
+    out.push("", tr("**Últimos pedidos (del más viejo al más nuevo)**"));
     for (const p of prompts.slice(-4)) out.push(`- ${clip(p.replace(/\s+/g, " "), 500)}`);
   }
-  if (lastAssistant) out.push("", `**Cómo quedó el último turno${endedWith === "end_turn" ? " (terminó)" : " (quedó en curso)"}**`, clip(lastAssistant, 2500));
-  if (edited.length) out.push("", `**Archivos tocados (${edited.length}, los últimos al final)**`, ...edited.slice(-25).map((f) => `- ${f}`));
-  out.push("", `Si necesitás un detalle que falte, el transcript completo está en ${file} (leelo solo si hace falta). Antes de seguir, confirmá con \`git status\` el estado real del repo y decime qué entendiste que falta.`);
+  if (lastAssistant) out.push("", tr("**Cómo quedó el último turno{v}**", { v: endedWith === "end_turn" ? tr(" (terminó)") : tr(" (quedó en curso)") }), clip(lastAssistant, 2500));
+  if (edited.length) out.push("", tr("**Archivos tocados ({n}, los últimos al final)**", { n: edited.length }), ...edited.slice(-25).map((f) => `- ${f}`));
+  out.push("", tr("Si necesitás un detalle que falte, el transcript completo está en {file} (leelo solo si hace falta). Antes de seguir, confirmá con `git status` el estado real del repo y decime qué entendiste que falta.", { file }));
   return { ok: true, text: out.join("\n") };
 }

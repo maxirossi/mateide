@@ -1,5 +1,6 @@
 import { Fragment, ReactNode, useEffect, useState } from "react";
 import { Payload } from "./JsonView";
+import { t } from "../i18n/index.ts";
 
 // Small Markdown renderer for harness docs: headings, paragraphs, nested lists with task boxes, tables,
 // fenced code, blockquotes, rules and inline code/bold/italic/links. No raw HTML is ever injected.
@@ -22,7 +23,7 @@ function CodeRef({ text, fr }: { text: string; fr: FileRef }) {
     return () => { live = false; };
   }, [text, fr]);
   if (!path) return <code className="mono inline-code">{text}</code>;
-  return <code className="mono inline-code file-ref" role="link" tabIndex={0} title={`Abrir ${path}`} onClick={() => fr.open(path)} onKeyDown={(e) => e.key === "Enter" && fr.open(path)}>{text}</code>;
+  return <code className="mono inline-code file-ref" role="link" tabIndex={0} title={t("Abrir {path}", { path })} onClick={() => fr.open(path)} onKeyDown={(e) => e.key === "Enter" && fr.open(path)}>{text}</code>;
 }
 
 function inline(text: string, key = ""): ReactNode[] {
@@ -33,15 +34,15 @@ function inline(text: string, key = ""): ReactNode[] {
   let i = 0;
   while ((m = re.exec(text))) {
     if (m.index > last) out.push(text.slice(last, m.index));
-    const t = m[0];
+    const tok = m[0];
     const k = `${key}${i++}`;
-    if (m[1]) out.push(fileRef && /[./]/.test(t) ? <CodeRef key={k} text={t.slice(1, -1)} fr={fileRef} /> : <code key={k} className="mono inline-code">{t.slice(1, -1)}</code>);
-    else if (m[2]) out.push(<strong key={k}>{inline(t.slice(2, -2), k)}</strong>);
+    if (m[1]) out.push(fileRef && /[./]/.test(tok) ? <CodeRef key={k} text={tok.slice(1, -1)} fr={fileRef} /> : <code key={k} className="mono inline-code">{tok.slice(1, -1)}</code>);
+    else if (m[2]) out.push(<strong key={k}>{inline(tok.slice(2, -2), k)}</strong>);
     else if (m[3]) {
-      const alt = /^!\[([^\]]*)\]/.exec(t)?.[1] ?? "";
-      out.push(<span key={k} className="md-image" title="Imagen: se ve en GitHub">🖼 {alt || "imagen"}</span>);
+      const alt = /^!\[([^\]]*)\]/.exec(tok)?.[1] ?? "";
+      out.push(<span key={k} className="md-image" title={t("Imagen: se ve en GitHub")}>🖼 {alt || t("imagen")}</span>);
     } else if (m[4]) {
-      const [, label, url] = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(t)!;
+      const [, label, url] = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(tok)!;
       const onLink = linkHandler;
       const relative = !/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(url);
       out.push(
@@ -53,9 +54,9 @@ function inline(text: string, key = ""): ReactNode[] {
           <span key={k} className="md-link" title={url}>{label}</span>
         ),
       );
-    } else if (m[5]) out.push(<em key={k}>{inline(t.slice(1, -1), k)}</em>);
-    else out.push(/^https:\/\/github\.com\//.test(t) ? <a key={k} href="#" onClick={(e) => { e.preventDefault(); openLink(t); }}>{t}</a> : <span key={k} className="md-link">{t}</span>);
-    last = m.index + t.length;
+    } else if (m[5]) out.push(<em key={k}>{inline(tok.slice(1, -1), k)}</em>);
+    else out.push(/^https:\/\/github\.com\//.test(tok) ? <a key={k} href="#" onClick={(e) => { e.preventDefault(); openLink(tok); }}>{tok}</a> : <span key={k} className="md-link">{tok}</span>);
+    last = m.index + tok.length;
   }
   if (last < text.length) out.push(text.slice(last));
   return out;
@@ -77,7 +78,7 @@ function renderItems(items: Item[], key: string): ReactNode {
         const box = /^\[( |x|X)\]\s+(.*)$/.exec(it.text);
         return (
           <li key={i} className={box ? "md-task" : undefined}>
-            {box && <input type="checkbox" checked={box[1] !== " "} readOnly aria-label={box[1] !== " " ? "hecho" : "pendiente"} />}
+            {box && <input type="checkbox" checked={box[1] !== " "} readOnly aria-label={box[1] !== " " ? t("hecho") : t("pendiente")} />}
             {inline(box ? box[2] : it.text, `${key}-${i}-`)}
             {it.children.length > 0 && renderItems(it.children, `${key}-${i}`)}
           </li>
@@ -120,7 +121,7 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   return (
     <div className="md-code-wrap">
       {pre}
-      <button type="button" className="md-code-copy" aria-label="Copiar este bloque de código" onClick={() => void navigator.clipboard.writeText(code)}>Copiar</button>
+      <button type="button" className="md-code-copy" aria-label={t("Copiar este bloque de código")} onClick={() => void navigator.clipboard.writeText(code)}>{t("Copiar")}</button>
     </div>
   );
 }
@@ -158,7 +159,7 @@ export function Markdown({ source, onLink, fileRef: fr, copyCode }: { source: st
           <Payload key={key()} text={code} className="md-code" />
         ) : fence[2].toLowerCase() === "mermaid" ? (
           <div key={key()} className="md-mermaid">
-            <p className="muted small">Diagrama Mermaid: se dibuja en GitHub (botón «Abrir en GitHub»). Acá se ve su código.</p>
+            <p className="muted small">{t("Diagrama Mermaid: se dibuja en GitHub (botón «Abrir en GitHub»). Acá se ve su código.")}</p>
             <pre className="md-code" data-lang="mermaid">{code}</pre>
           </div>
         ) : (

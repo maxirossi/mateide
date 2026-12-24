@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { Viewer } from "./FileViewer";
 import { resolveDocLink } from "./paths";
+import { t } from "../i18n/index.ts";
 
 // Right-hand pane with the files picked in "Buscar archivos". It is a column of the layout (not an overlay), so the
 // terminal and the current section keep their place and stay readable next to the file.
@@ -54,18 +55,18 @@ export function FilePane({ root, branch, tabs, active, mark, width, onWidth, onA
   };
 
   return (
-    <aside className={`file-pane ${dragging ? "dragging" : ""}`} aria-label="Archivos abiertos">
+    <aside className={`file-pane ${dragging ? "dragging" : ""}`} aria-label={t("Archivos abiertos")}>
       <div className="pane-resizer" onMouseDown={startDrag} />
       <div className="pane-tabs">
         <div className="pane-tablist" role="tablist">
           {tabs.map((p) => (
             <div key={p} role="tab" aria-selected={p === active} className={`pane-tab ${p === active ? "active" : ""}`} title={p} onClick={() => onActivate(p)} onAuxClick={() => onClose(p)}>
               <span className="clip">{p.split("/").pop()}</span>
-              <button aria-label={`Cerrar ${p}`} onClick={(e) => (e.stopPropagation(), onClose(p))}>✕</button>
+              <button aria-label={t("Cerrar {name}", { name: p })} onClick={(e) => (e.stopPropagation(), onClose(p))}>✕</button>
             </div>
           ))}
         </div>
-        <button className="pane-close-all" onClick={onCloseAll} title="Cerrar el panel" aria-label="Cerrar el panel">✕</button>
+        <button className="pane-close-all" onClick={onCloseAll} title={t("Cerrar el panel")} aria-label={t("Cerrar el panel")}>✕</button>
       </div>
       <div className="pane-body">
         {active && (

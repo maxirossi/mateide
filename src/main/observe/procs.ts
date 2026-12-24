@@ -2,6 +2,7 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import type { ProcessEvidence } from "../../shared";
+import { t } from "../../i18n/index.ts";
 
 // Is the Claude process of a session still there? Claude Code keeps a small registry of its live CLI processes in
 // `~/.claude/sessions/<pid>.json` (pid, session id, cwd, the process start time, a self-reported status). It is not a documented
@@ -79,7 +80,7 @@ export class ProcessRegistry {
   }
 
   evidence(sessionId: string): ProcessEvidence {
-    return this.ev.get(sessionId) ?? { presence: "unknown", pid: null, reportedStatus: null, verified: false, source: "Sin registro de proceso para esta sesión (puede ser headless, de otra máquina o de una versión sin registro)." };
+    return this.ev.get(sessionId) ?? { presence: "unknown", pid: null, reportedStatus: null, verified: false, source: t("Sin registro de proceso para esta sesión (puede ser headless, de otra máquina o de una versión sin registro).") };
   }
 
   private async read(): Promise<void> {
@@ -126,7 +127,7 @@ export class ProcessRegistry {
       }
       if (!found) {
         const old = this.seen.get(id);
-        if (old) found = await this.check(old, "El registro desapareció; "); // the file is gone: is the process?
+        if (old) found = await this.check(old, t("El registro desapareció; ")); // the file is gone: is the process?
       }
       if (found) next.set(id, found);
       if (found?.presence === "alive") this.seen.set(id, bySession.get(id)?.find((r) => r.pid === found!.pid) ?? this.seen.get(id)!);
@@ -139,10 +140,10 @@ export class ProcessRegistry {
     const base = { pid: rec.pid, reportedStatus: rec.status };
     if (this.useStart) {
       const start = await this.startOf(rec.pid);
-      if (start === null) return { ...base, presence: "ended", verified: true, source: `${prefix}el proceso ${rec.pid} ya no existe.` };
-      if (rec.procStart && start !== rec.procStart) return { ...base, presence: "ended", verified: true, source: `${prefix}el pid ${rec.pid} lo usa otro proceso (otra hora de inicio).` };
-      return { ...base, presence: "alive", verified: Boolean(rec.procStart), source: `${prefix}proceso ${rec.pid} vivo, hora de inicio verificada.` };
+      if (start === null) return { ...base, presence: "ended", verified: true, source: t("{prefix}el proceso {pid} ya no existe.", { prefix, pid: rec.pid }) };
+      if (rec.procStart && start !== rec.procStart) return { ...base, presence: "ended", verified: true, source: t("{prefix}el pid {pid} lo usa otro proceso (otra hora de inicio).", { prefix, pid: rec.pid }) };
+      return { ...base, presence: "alive", verified: Boolean(rec.procStart), source: t("{prefix}proceso {pid} vivo, hora de inicio verificada.", { prefix, pid: rec.pid }) };
     }
-    return this.alive(rec.pid) ? { ...base, presence: "alive", verified: false, source: `${prefix}proceso ${rec.pid} existe (sin verificar su hora de inicio en esta plataforma).` } : { ...base, presence: "ended", verified: false, source: `${prefix}el proceso ${rec.pid} no responde a la sonda de existencia.` };
+    return this.alive(rec.pid) ? { ...base, presence: "alive", verified: false, source: t("{prefix}proceso {pid} existe (sin verificar su hora de inicio en esta plataforma).", { prefix, pid: rec.pid }) } : { ...base, presence: "ended", verified: false, source: t("{prefix}el proceso {pid} no responde a la sonda de existencia.", { prefix, pid: rec.pid }) };
   }
 }

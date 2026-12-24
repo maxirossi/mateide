@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { questionOrigin } from "../decisions/identity";
 import type { Attention, ObservedAgent, ObservedSession } from "../shared";
 import { PRIORITY, type NotificationEvent, type NotificationKind } from "./types";
@@ -64,8 +65,8 @@ export function scrub(text: string, n = 80): string {
   return clip(
     text
       .replace(/[\u0000-\u001f\u007f]+/g, " ")
-      .replace(/https?:\/\/\S+/gi, "[enlace]")
-      .replace(/(?:[A-Za-z]:\\|\/)(?:[\w.@~-]+[\\/]){1,}[\w.@~-]*/g, "[ruta]")
+      .replace(/https?:\/\/\S+/gi, t("[enlace]"))
+      .replace(/(?:[A-Za-z]:\\|\/)(?:[\w.@~-]+[\\/]){1,}[\w.@~-]*/g, t("[ruta]"))
       .replace(/\b[A-Za-z0-9_\-+/=]{28,}\b/g, "[…]")
       .replace(/\s{2,}/g, " ")
       .trim(),
@@ -73,7 +74,7 @@ export function scrub(text: string, n = 80): string {
   );
 }
 
-const agentLabel = (a: ObservedAgent): string => clip((a.agentType.value || a.description || (a.kind === "main" ? "sesión" : "agente")).replace(/\s+/g, " "), 40);
+const agentLabel = (a: ObservedAgent): string => clip((a.agentType.value || a.description || (a.kind === "main" ? t("sesión") : t("agente"))).replace(/\s+/g, " "), 40);
 
 function attentionEvent(root: string, s: ObservedSession, a: Attention, now: number): NotificationEvent | null {
   if (a.status !== "pending" || a.processEnded) return null; // nobody can answer it where it was asked

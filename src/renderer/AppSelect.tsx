@@ -1,6 +1,7 @@
 import { Children, Fragment, ReactElement, ReactNode, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Icon } from "./icons";
+import { t } from "../i18n/index.ts";
 
 // The single selector of the IDE: replaces every native <AppSelect>. It keeps the markup of one (<option>, <optgroup>) so call sites stay
 // declarative, but the value is delivered as a string (`onChange(value)`), never as a DOM event.
@@ -49,7 +50,7 @@ export type AppSelectProps = {
   title?: string;
 };
 
-export function AppSelect({ value, onChange, children, id, disabled, size = "default", searchable, searchPlaceholder = "Buscar…", placeholder = "Elegir…", invalid, emptyText = "Sin opciones", className, title, ...rest }: AppSelectProps) {
+export function AppSelect({ value, onChange, children, id, disabled, size = "default", searchable, searchPlaceholder = t("Buscar…"), placeholder = t("Elegir…"), invalid, emptyText = t("Sin opciones"), className, title, ...rest }: AppSelectProps) {
   const uid = useId().replace(/:/g, "");
   const items = useMemo(() => parse(children, uid), [children, uid]);
   const options = useMemo(() => items.filter((i): i is Extract<Item, { kind: "option" }> => i.kind === "option"), [items]);
@@ -79,9 +80,9 @@ export function AppSelect({ value, onChange, children, id, disabled, size = "def
   const enabled = shown.filter((i): i is Extract<Item, { kind: "option" }> => i.kind === "option" && !i.disabled);
 
   const place = useCallback(() => {
-    const t = trigger.current;
-    if (!t) return;
-    const r = t.getBoundingClientRect();
+    const btn = trigger.current;
+    if (!btn) return;
+    const r = btn.getBoundingClientRect();
     const below = window.innerHeight - r.bottom - 12;
     const above = r.top - 12;
     const up = below < 180 && above > below;
@@ -195,7 +196,7 @@ export function AppSelect({ value, onChange, children, id, disabled, size = "def
           )}
           <div id={popId} role="listbox" aria-label={rest["aria-label"] ?? (label || placeholder)} className="app-select-list" onMouseDown={(e) => e.preventDefault()}>
             {options.length === 0 && <div className="app-select-empty">{emptyText}</div>}
-            {options.length > 0 && enabled.length === 0 && shown.every((i) => i.kind !== "option") && <div className="app-select-empty">Sin resultados</div>}
+            {options.length > 0 && enabled.length === 0 && shown.every((i) => i.kind !== "option") && <div className="app-select-empty">{t("Sin resultados")}</div>}
             {shown.map((i) => i.kind === "group" ? (
               <div key={i.key} className="app-select-group" role="presentation">{i.label}</div>
             ) : (

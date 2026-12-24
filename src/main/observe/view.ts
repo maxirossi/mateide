@@ -2,6 +2,7 @@ import type { Attention, ExecState, ObservedAgent, ObservedField, ObservedSessio
 import { clip } from "../transcript";
 import { attentionOfAgent, DEFAULT_ATTENTION_CONFIG, pickAttention, type AttentionConfig } from "./attention";
 import { cycleIn, specIn, tasksIn, turnEnded, type ChildLink, type FileAcc } from "./reduce";
+import { t } from "../../i18n/index.ts";
 
 // Turns the accumulators of one session (its main transcript and its subagents' transcripts) into the ObservedSession the
 // screens consume. Pure: `now` and the thresholds come in. Every association is either read from the transcripts (observed),
@@ -56,31 +57,31 @@ const lastActivity = (f: FileInput) => Math.max(f.acc.last, f.mtimeMs);
 
 function minutes(ms: number): string {
   const m = Math.max(0, Math.round(ms / 60_000));
-  return m < 1 ? "menos de 1 min" : m < 60 ? `${m} min` : `${Math.round(m / 60)} h`;
+  return m < 1 ? t("menos de 1 min") : m < 60 ? `${m} min` : `${Math.round(m / 60)} h`;
 }
 
 /** Execution state of a file that is not finished: what its transcript shows, and why. */
 function liveState(f: FileInput, now: number, stopAt: number | null): { state: ExecState; reason: string } {
-  if (f.availability !== "available") return { state: "disconnected", reason: f.availability === "missing" ? "El transcript ya no existe en disco." : "El transcript no se puede leer." };
+  if (f.availability !== "available") return { state: "disconnected", reason: f.availability === "missing" ? t("El transcript ya no existe en disco.") : t("El transcript no se puede leer.") };
   const last = lastActivity(f);
-  if (!last) return { state: "unknown", reason: "El transcript no tiene marcas de tiempo." };
-  if (stopAt !== null && last <= stopAt + STOP_GRACE_MS) return { state: "cancelled", reason: "Se detuvo la sesión desde Mate y no escribió nada después." };
-  if (f.acc.interruptedAt > 0 && f.acc.interruptedAt >= f.acc.last - STOP_GRACE_MS && f.acc.interruptedAt >= f.acc.turnStartedAt) return { state: "cancelled", reason: "El transcript registra «Request interrupted by user» como último evento." };
+  if (!last) return { state: "unknown", reason: t("El transcript no tiene marcas de tiempo.") };
+  if (stopAt !== null && last <= stopAt + STOP_GRACE_MS) return { state: "cancelled", reason: t("Se detuvo la sesión desde Mate y no escribió nada después.") };
+  if (f.acc.interruptedAt > 0 && f.acc.interruptedAt >= f.acc.last - STOP_GRACE_MS && f.acc.interruptedAt >= f.acc.turnStartedAt) return { state: "cancelled", reason: t("El transcript registra «Request interrupted by user» como último evento.") };
   const silence = now - last;
   const inFlight = f.acc.activity?.inFlight === true;
-  if (turnEnded(f.acc) && !inFlight) return { state: "inactive", reason: "El turno terminó (observado); no hay herramientas en curso." };
+  if (turnEnded(f.acc) && !inFlight) return { state: "inactive", reason: t("El turno terminó (observado); no hay herramientas en curso.") };
   const window = inFlight ? IN_FLIGHT_MS : RUNNING_MS;
-  if (silence < window) return { state: "running", reason: inFlight ? "Hay una herramienta esperando su resultado." : `Escribió hace ${minutes(silence)}.` };
-  return { state: "inactive", reason: `Sin escrituras hace ${minutes(silence)}${inFlight ? ", con una herramienta sin resultado" : ""}. No implica que esté bloqueado.` };
+  if (silence < window) return { state: "running", reason: inFlight ? t("Hay una herramienta esperando su resultado.") : t("Escribió hace {v}.", { v: minutes(silence) }) };
+  return { state: "inactive", reason: t("Sin escrituras hace {v}{v2}. No implica que esté bloqueado.", { v: minutes(silence), v2: inFlight ? t(", con una herramienta sin resultado") : "" }) };
 }
 
 function subState(s: SubInput, link: ChildLink | null, now: number, stopAt: number | null): { state: ExecState; reason: string } {
-  if (link?.result === "interrupted") return { state: "cancelled", reason: "El agente que lo lanzó recibió su resultado como interrumpido." };
+  if (link?.result === "interrupted") return { state: "cancelled", reason: t("El agente que lo lanzó recibió su resultado como interrumpido.") };
   if (s.meta.finished === true) {
-    if (link?.result === "error") return { state: "failed", reason: "Terminó y el agente que lo lanzó recibió su resultado como error." };
-    return { state: "completed", reason: "El archivo de metadatos lo marca como terminado." };
+    if (link?.result === "error") return { state: "failed", reason: t("Terminó y el agente que lo lanzó recibió su resultado como error.") };
+    return { state: "completed", reason: t("El archivo de metadatos lo marca como terminado.") };
   }
-  if (link?.result === "error") return { state: "failed", reason: "El agente que lo lanzó recibió su resultado como error." };
+  if (link?.result === "error") return { state: "failed", reason: t("El agente que lo lanzó recibió su resultado como error.") };
   return liveState(s, now, stopAt);
 }
 
@@ -100,7 +101,7 @@ export function buildSession(i: SessionInput): ObservedSession {
   for (const s of subs) {
     const hit = typeof s.meta.toolUseId === "string" ? launchedBy.get(s.meta.toolUseId) : undefined;
     linkOf.set(s.id, hit?.link ?? null);
-    if (hit && (hit.owner === i.sessionId || subIds.has(hit.owner)) && hit.owner !== s.id) parentOf.set(s.id, observed(hit.owner, "tool_use en el transcript del padre"));
+    if (hit && (hit.owner === i.sessionId || subIds.has(hit.owner)) && hit.owner !== s.id) parentOf.set(s.id, observed(hit.owner, t("tool_use en el transcript del padre")));
     else if (s.meta.spawnDepth === 1) parentOf.set(s.id, observed(i.sessionId, "meta.spawnDepth = 1"));
     else parentOf.set(s.id, unknown());
   }
@@ -112,7 +113,7 @@ export function buildSession(i: SessionInput): ObservedSession {
   own.set(i.sessionId, mainOwn);
   for (const s of subs) own.set(s.id, subState(s, linkOf.get(s.id) ?? null, now, i.stopAt));
   // The process is verified gone: nothing can still be writing, whatever the last timestamps say. (Silence alone never gets here.)
-  if (i.process.presence === "ended" && i.process.verified) for (const [id, st] of own) if (st.state === "running") own.set(id, { state: "inactive", reason: "El proceso de Claude de esta sesión terminó (verificado); nadie sigue escribiendo." });
+  if (i.process.presence === "ended" && i.process.verified) for (const [id, st] of own) if (st.state === "running") own.set(id, { state: "inactive", reason: t("El proceso de Claude de esta sesión terminó (verificado); nadie sigue escribiendo.") });
 
   // A running descendant keeps its ancestors "running" in the rollup, however they ended themselves. Cycles are impossible from
   // the data we read, but a visited set keeps a corrupt file from looping.
@@ -143,29 +144,29 @@ export function buildSession(i: SessionInput): ObservedSession {
       kind,
       agentType: type ? observed(type, "meta.agentType") : unknown(),
       description: description || (kind === "main" ? clip(a.title || "", 120) : ""),
-      parentId: kind === "main" ? { value: null, provenance: "observed", source: "hilo principal: no tiene padre" } : (parentOf.get(id) ?? unknown()),
+      parentId: kind === "main" ? { value: null, provenance: "observed", source: t("hilo principal: no tiene padre") } : (parentOf.get(id) ?? unknown()),
       childIds: children.get(id) ?? [],
-      orchestrator: /orchestrator/i.test(type) ? inferred(true, "nombre del tipo de agente") : unknown(),
-      model: modelName ? observed(String(modelName), "meta") : optional(a.model, "mensajes del asistente"),
+      orchestrator: /orchestrator/i.test(type) ? inferred(true, t("nombre del tipo de agente")) : unknown(),
+      model: modelName ? observed(String(modelName), "meta") : optional(a.model, t("mensajes del asistente")),
       state: state.state,
       rollup: rollupOf(id),
       stateReason: state.reason,
       activity: a.activity,
       source: sourceOf(f),
-      startedAt: optional(a.first, "primer evento del transcript"),
+      startedAt: optional(a.first, t("primer evento del transcript")),
       lastActivityMs: lastActivity(f) || null,
-      endedAt: finished && a.last ? observed(a.last, "último evento del transcript") : unknown(),
+      endedAt: finished && a.last ? observed(a.last, t("último evento del transcript")) : unknown(),
       lastAction: a.lastAction,
       lastTool: a.lastTool,
-      lastError: a.lastError ? observed(a.lastError.text, "resultado de herramienta con error") : unknown(),
+      lastError: a.lastError ? observed(a.lastError.text, t("resultado de herramienta con error")) : unknown(),
       turnEnded: state.state === "inactive" && turnEnded(a) && a.activity?.inFlight !== true,
       toolCalls: a.toolCalls,
       inputTokens: a.inputTokens,
       outputTokens: a.outputTokens,
       contextTokens: a.contextTokens,
-      tasks: named.length > 0 ? inferred(named, "mención en la descripción o las instrucciones") : unknown(),
-      specId: spec ? inferred(spec, "mención en las instrucciones") : unknown(),
-      cycle: cycle ? inferred(cycle, "mención en las instrucciones") : unknown(),
+      tasks: named.length > 0 ? inferred(named, t("mención en la descripción o las instrucciones")) : unknown(),
+      specId: spec ? inferred(spec, t("mención en las instrucciones")) : unknown(),
+      cycle: cycle ? inferred(cycle, t("mención en las instrucciones")) : unknown(),
       background: meta?.requestShape === "background",
       activeDescendants: activeBelow(id),
     };
@@ -193,15 +194,15 @@ export function buildSession(i: SessionInput): ObservedSession {
     key: sessionKeyOf,
     id: i.sessionId,
     repoId: i.repoId,
-    worktreeId: i.worktree ? (i.worktreeNote ? inferred(i.worktree.id, i.worktreeNote) : observed(i.worktree.id, "cwd del transcript")) : unknown(i.worktreeNote ?? undefined),
-    worktreePath: i.worktree ? (i.worktreeNote ? inferred(i.worktree.path, i.worktreeNote) : observed(i.worktree.path, "cwd del transcript")) : unknown(i.worktreeNote ?? undefined),
-    cwd: optional(cwd, "cwd del transcript"),
-    branch: optional(branch, "gitBranch del transcript"),
+    worktreeId: i.worktree ? (i.worktreeNote ? inferred(i.worktree.id, i.worktreeNote) : observed(i.worktree.id, t("cwd del transcript"))) : unknown(i.worktreeNote ?? undefined),
+    worktreePath: i.worktree ? (i.worktreeNote ? inferred(i.worktree.path, i.worktreeNote) : observed(i.worktree.path, t("cwd del transcript"))) : unknown(i.worktreeNote ?? undefined),
+    cwd: optional(cwd, t("cwd del transcript")),
+    branch: optional(branch, t("gitBranch del transcript")),
     title: main.acc.title || clip(main.acc.brief, 80) || i.sessionId.slice(0, 8),
     startedAt: all.map((f) => f.acc.first).filter(Boolean).sort((a, b) => a - b)[0] ?? null,
     lastActivityMs: Math.max(...all.map(lastActivity)),
     state: mainView.rollup,
-    stateReason: mainView.rollup !== mainView.state ? `${mainView.activeDescendants} agente(s) hijo(s) en ejecución; el hilo principal está «${mainView.state}».` : mainView.stateReason,
+    stateReason: mainView.rollup !== mainView.state ? t("{activeDescendants} agente(s) hijo(s) en ejecución; el hilo principal está «{state}».", { activeDescendants: mainView.activeDescendants, state: mainView.state }) : mainView.stateReason,
     source: sourceOf(main),
     process: i.process,
     attention: pickAttention(requests, now, cfg),

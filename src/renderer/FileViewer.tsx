@@ -4,6 +4,7 @@ import { CodeView } from "./CodeView";
 import { Markdown, FileRef } from "./Markdown";
 import { resolveRepoFile } from "./QuickOpen";
 import { kb, useStatusInfo } from "./Status";
+import { getLang, t } from "../i18n/index.ts";
 
 /** Content of one file: breadcrumbs, view actions and the rendered body. The tab bar lives outside (see Editor). */
 export function Viewer({ root, branch, path, read, githubUrl, onLink, onOpenPath, onLoaded, mark }: {
@@ -48,7 +49,7 @@ export function Viewer({ root, branch, path, read, githubUrl, onLink, onOpenPath
   const isJson = /\.json$/i.test(path);
   const name = path.split("/").pop() ?? path;
   const ext = (name.split(".").pop() ?? "").toUpperCase();
-  useStatusInfo(res?.ok ? [`${res.content.split("\n").length} líneas`, kb(res.size), isMd ? "Markdown" : isJson ? "JSON" : ext, "UTF-8"] : []);
+  useStatusInfo(res?.ok ? [t("{n} líneas", { n: res.content.split("\n").length }), kb(res.size), isMd ? "Markdown" : isJson ? "JSON" : ext, "UTF-8"] : []);
   const crumbs = path.split("/");
 
   return (
@@ -63,15 +64,15 @@ export function Viewer({ root, branch, path, read, githubUrl, onLink, onOpenPath
           ))}
         </div>
         <div className="tab-actions">
-          {isMd && <button className={`tool-badge ${!raw ? "tool-agent" : ""}`} onClick={() => setRaw(false)}>Vista</button>}
-          {isMd && <button className={`tool-badge ${raw ? "tool-agent" : ""}`} onClick={() => setRaw(true)}>Texto</button>}
-          {githubUrl?.(path) && <button className="tool-badge" onClick={() => void window.mate.openExternal(githubUrl(path)!)}>Abrir en GitHub ↗</button>}
-          <button className="tool-badge" onClick={() => void navigator.clipboard.writeText(path).then(() => setCopied(true))}>{copied ? "Ruta copiada ✓" : "Copiar ruta"}</button>
+          {isMd && <button className={`tool-badge ${!raw ? "tool-agent" : ""}`} onClick={() => setRaw(false)}>{getLang() === "en" ? "Preview" : "Vista"}</button>}
+          {isMd && <button className={`tool-badge ${raw ? "tool-agent" : ""}`} onClick={() => setRaw(true)}>{t("Texto")}</button>}
+          {githubUrl?.(path) && <button className="tool-badge" onClick={() => void window.mate.openExternal(githubUrl(path)!)}>{t("Abrir en GitHub ↗")}</button>}
+          <button className="tool-badge" onClick={() => void navigator.clipboard.writeText(path).then(() => setCopied(true))}>{copied ? t("Ruta copiada ✓") : t("Copiar ruta")}</button>
         </div>
       </div>
-      {!res && <p className="muted">Cargando…</p>}
+      {!res && <p className="muted">{t("Cargando…")}</p>}
       {res && !res.ok && <p className="error">{res.error}</p>}
-      {res?.ok && res.truncated && <p className="notice">Archivo grande ({Math.round(res.size / 1024)} KB): se muestra solo el comienzo.</p>}
+      {res?.ok && res.truncated && <p className="notice">{t("Archivo grande ({kb} KB): se muestra solo el comienzo.", { kb: Math.round(res.size / 1024) })}</p>}
       {res?.ok && (isMd && !raw ? <Markdown source={res.content} fileRef={fr} onLink={onLink ? (h) => onLink(h, path) : undefined} /> : <CodeView text={res.content} path={path} mark={mark} />)}
     </div>
   );

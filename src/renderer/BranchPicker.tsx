@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { BranchRef, BranchesResult } from "../shared";
 import { ChevronDown, GitBranch, Icon, ICON_SIZE } from "./icons";
+import { t } from "../i18n/index.ts";
 
 const MAX_SHOWN = 80;
 
@@ -34,10 +35,10 @@ export function BranchPicker({ root, branch, onChange, open: openProp, onOpenCha
   }, [root]);
 
   const list = res?.ok ? res.branches : [];
-  const t = q.trim().toLowerCase();
-  const matches = useMemo(() => (t ? list.filter((b) => b.name.toLowerCase().includes(t)) : list), [list, t]);
+  const needle = q.trim().toLowerCase();
+  const matches = useMemo(() => (needle ? list.filter((b) => b.name.toLowerCase().includes(needle)) : list), [list, needle]);
   const current = res?.ok ? res.current : "";
-  const label = branch ? branch.name : current || "carpeta de trabajo";
+  const label = branch ? branch.name : current || t("carpeta de trabajo");
   const pick = (b: BranchRef | null) => {
     setOpen(false);
     setQ("");
@@ -47,7 +48,7 @@ export function BranchPicker({ root, branch, onChange, open: openProp, onOpenCha
 
   return (
     <div className="branch-picker">
-      <button ref={btn} className="branch-btn" onClick={() => setOpen(!open)} aria-haspopup="listbox" aria-expanded={open} title="Cambiar de branch (solo lectura, sin checkout)">
+      <button ref={btn} className="branch-btn" onClick={() => setOpen(!open)} aria-haspopup="listbox" aria-expanded={open} title={t("Cambiar de branch (solo lectura, sin checkout)")}>
         <Icon icon={GitBranch} size={ICON_SIZE.action} />
         <span className="mono branch-label">{label}</span>
         <Icon icon={ChevronDown} size={ICON_SIZE.action} />
@@ -56,16 +57,16 @@ export function BranchPicker({ root, branch, onChange, open: openProp, onOpenCha
         <>
           <div className="branch-backdrop" onClick={() => setOpen(false)} />
           <div className="branch-pop" role="listbox" style={{ left: pos.left, top: pos.top }}>
-            <input autoFocus className="search" placeholder="Buscar branch…" value={q} onChange={(e) => setQ(e.target.value)} />
-            {!res && <p className="muted small">Cargando branches…</p>}
+            <input autoFocus className="search" placeholder={t("Buscar branch…")} value={q} onChange={(e) => setQ(e.target.value)} />
+            {!res && <p className="muted small">{t("Cargando branches…")}</p>}
             {res && !res.ok && <p className="error small">{res.error}</p>}
             {res?.ok && (
               <ul className="plain branch-list">
-                {!t && (
+                {!needle && (
                   <li>
                     <button className={`linklike ${branch === null ? "active" : ""}`} onClick={() => pick(null)}>
-                      <span className="mono">{current || "(sin branch)"}</span>
-                      <div className="muted small">Carpeta de trabajo · todas las sesiones</div>
+                      <span className="mono">{current || t("(sin branch)")}</span>
+                      <div className="muted small">{t("Carpeta de trabajo · todas las sesiones")}</div>
                     </button>
                   </li>
                 )}
@@ -73,12 +74,12 @@ export function BranchPicker({ root, branch, onChange, open: openProp, onOpenCha
                   <li key={b.ref}>
                     <button className={`linklike ${branch?.ref === b.ref ? "active" : ""}`} onClick={() => pick(b)}>
                       <span className="mono">{b.name}</span>
-                      {b.remote && <span className="muted small"> · remoto</span>}
+                      {b.remote && <span className="muted small"> · {t("remoto")}</span>}
                     </button>
                   </li>
                 ))}
-                {matches.length === 0 && <li className="muted small">Sin resultados.</li>}
-                {matches.length > MAX_SHOWN && <li className="muted small">Mostrando {MAX_SHOWN} de {matches.length}: refiná la búsqueda.</li>}
+                {matches.length === 0 && <li className="muted small">{t("Sin resultados.")}</li>}
+                {matches.length > MAX_SHOWN && <li className="muted small">{t("Mostrando {shown} de {total}: refiná la búsqueda.", { shown: MAX_SHOWN, total: matches.length })}</li>}
               </ul>
             )}
           </div>

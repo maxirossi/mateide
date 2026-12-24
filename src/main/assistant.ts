@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { app, type WebContents } from "electron";
 import type { AssistantConversation, AssistantEvent, AssistantMessage, AssistantSummary } from "../shared";
+import { t, getLang } from "../i18n/index.ts";
 
 // "Asistente": a chat about the opened repo (how it is built, where something lives, how to run or change it).
 // Every answer is a `claude -p` run with the repo as working directory, so the code, CLAUDE.md, .claude/ and the docs are
@@ -104,7 +105,7 @@ function repoIndex(root: string): string {
 const SYSTEM = (root: string) => `Sos el Asistente de este repositorio. Ayudás a una persona del equipo que tiene dudas sobre el proyecto: cómo está armado, dónde vive algo, cómo se corre o se prueba, qué hace una parte del código, cómo se agregaría una funcionalidad.
 
 Cómo responder:
-- En castellano rioplatense, claro y directo. Paso a paso, con pasos numerados cuando se trate de hacer algo, y un ejemplo concreto.
+- ${getLang() === "en" ? "In English (answer in English even if the repository is written in another language)" : "En castellano rioplatense"}, claro y directo. Paso a paso, con pasos numerados cuando se trate de hacer algo, y un ejemplo concreto.
 - Basate en el código y los documentos de este repositorio: antes de contestar, leé los archivos que correspondan (README, CLAUDE.md, docs/, el código fuente y los tests). Si algo no está en el repo o no lo encontrás, decilo en vez de inventar, e indicá dónde mirar.
 - Citá los archivos en los que te apoyás (ruta relativa, con la línea cuando sirva) al final de la respuesta.
 - Respuestas breves; extendete solo si la persona lo pide. Los comandos, rutas y fragmentos de código van en bloques de código.
@@ -133,14 +134,14 @@ export function stopAssistant(): void {
 
 export function assistantSend(sender: WebContents, root: string, convId: string | null, text: string): { convId: string } | { error: string } {
   const claude = resolveClaude();
-  if (!claude) return { error: "No se encontró la CLI de Claude Code (claude) en el PATH." };
+  if (!claude) return { error: t("No se encontró la CLI de Claude Code (claude) en el PATH.") };
   const question = text.trim();
-  if (!question) return { error: "Escribí una pregunta." };
+  if (!question) return { error: t("Escribí una pregunta.") };
 
   const all = read(root);
   let conv = convId ? all.find((c) => c.id === convId) : undefined;
-  if (convId && !conv) return { error: "La conversación ya no existe." };
-  if (conv && running.has(conv.id)) return { error: "Todavía estoy respondiendo la pregunta anterior." };
+  if (convId && !conv) return { error: t("La conversación ya no existe.") };
+  if (conv && running.has(conv.id)) return { error: t("Todavía estoy respondiendo la pregunta anterior.") };
   if (!conv) {
     conv = { id: randomUUID(), title: question.replace(/\s+/g, " ").slice(0, 60), sessionId: randomUUID(), started: false, updatedAt: Date.now(), messages: [] };
     all.unshift(conv);
@@ -160,7 +161,7 @@ export function assistantSend(sender: WebContents, root: string, convId: string 
     const c = list.find((x) => x.id === id);
     if (c) {
       c.started = c.started || answer.length > 0 || !error;
-      if (answer.trim() || error || stopped) c.messages.push({ role: "assistant", text: answer.trim() || (error ? `No pude responder: ${error}` : "Respuesta detenida."), at: Date.now(), incomplete: !!error || stopped || undefined });
+      if (answer.trim() || error || stopped) c.messages.push({ role: "assistant", text: answer.trim() || (error ? t("No pude responder: {error}", { error }) : t("Respuesta detenida.")), at: Date.now(), incomplete: !!error || stopped || undefined });
       c.updatedAt = Date.now();
       write(root, list);
     }
@@ -205,7 +206,7 @@ export function assistantSend(sender: WebContents, root: string, convId: string 
             emit({ kind: "delta", text: e.delta.text });
           }
         } else if (ev.type === "assistant") {
-          for (const c of ev.message?.content ?? []) if (c.type === "tool_use") emit({ kind: "tool", text: `${c.name === "Read" ? "Leyendo" : "Buscando en"} ${String(c.input?.file_path ?? c.input?.pattern ?? c.input?.path ?? "el repositorio").slice(-80)}` });
+          for (const c of ev.message?.content ?? []) if (c.type === "tool_use") emit({ kind: "tool", text: `${c.name === "Read" ? t("Leyendo") : t("Buscando en")} ${String(c.input?.file_path ?? c.input?.pattern ?? c.input?.path ?? t("el repositorio")).slice(-80)}` });
         } else if (ev.type === "result") {
           finalText = typeof ev.result === "string" ? ev.result : null;
           isError = ev.is_error === true;
@@ -223,7 +224,7 @@ export function assistantSend(sender: WebContents, root: string, convId: string 
   child.on("close", (code) => {
     clearTimeout(timer);
     if (state.stopped) return finish(answer, null, true);
-    if (code !== 0 || isError) return finish(answer, err.trim() || (finalText ?? `claude terminó con código ${code}.`), false);
+    if (code !== 0 || isError) return finish(answer, err.trim() || (finalText ?? t("claude terminó con código {code}.", { code: code ?? "?" })), false);
     finish(answer || finalText || "", null, false);
   });
   return { convId: id };

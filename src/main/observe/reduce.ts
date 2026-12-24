@@ -1,6 +1,7 @@
 import type { ActivityKind, AttentionQuestion, LiveProcess, ObservedActivity } from "../../shared";
 import type { Detection } from "./question";
 import { clip, textOf } from "../transcript";
+import { t as tr } from "../../i18n/index.ts";
 
 // Folds the JSON lines of ONE transcript (a session's main file or one subagent's file) into a small accumulator, one line at a
 // time. Pure: no file access, no clock. It is idempotent per line `uuid` (reprocessing a line changes nothing), tolerant of
@@ -125,7 +126,7 @@ function commandLabel(command: string, description: unknown): string {
   const c = command.trim();
   if (/\b(mvn|mvnw|\.\/mvnw)\b/.test(c)) {
     const goal = /\b(test|verify|package|install|compile|clean)\b/.exec(c)?.[1];
-    const what = goal === "test" || goal === "verify" ? "tests" : goal === "compile" ? "compilación" : goal === "package" || goal === "install" ? "empaquetado" : goal ?? "";
+    const what = goal === "test" || goal === "verify" ? "tests" : goal === "compile" ? tr("compilación") : goal === "package" || goal === "install" ? tr("empaquetado") : goal ?? "";
     return `Maven${what ? ` · ${what}` : ""}`;
   }
   if (/\b(gradlew?|\.\/gradlew)\b/.test(c)) return `Gradle${/\btest\b/.test(c) ? " · tests" : ""}`;
@@ -141,25 +142,25 @@ function commandLabel(command: string, description: unknown): string {
 export function classifyTool(name: string, input: Json): { kind: ActivityKind; label: string } {
   switch (name) {
     case "Read":
-      return { kind: "reading", label: `Leyendo ${tail(input.file_path)}` };
+      return { kind: "reading", label: tr("Leyendo {v}", { v: tail(input.file_path) }) };
     case "Edit":
     case "MultiEdit":
     case "Write":
     case "NotebookEdit":
-      return { kind: "editing", label: `Editando ${tail(input.file_path ?? input.notebook_path)}` };
+      return { kind: "editing", label: tr("Editando {v}", { v: tail(input.file_path ?? input.notebook_path) }) };
     case "Bash": {
       const command = String(input.command ?? "");
       return { kind: TEST_CMD.test(command) ? "testing" : "command", label: commandLabel(command, input.description) };
     }
     case "Grep":
-      return { kind: "searching", label: `Buscando "${clip(String(input.pattern ?? ""), 40)}"` };
+      return { kind: "searching", label: tr("Buscando \"{v}\"", { v: clip(String(input.pattern ?? ""), 40) }) };
     case "Glob":
-      return { kind: "searching", label: `Buscando archivos ${clip(String(input.pattern ?? ""), 40)}` };
+      return { kind: "searching", label: tr("Buscando archivos {v}", { v: clip(String(input.pattern ?? ""), 40) }) };
     case "Agent":
     case "Task":
-      return { kind: "delegating", label: `Delegando a ${input.subagent_type ?? "otro agente"}` };
+      return { kind: "delegating", label: tr("Delegando a {v}", { v: input.subagent_type ?? tr("otro agente") }) };
     case "TodoWrite":
-      return { kind: "planning", label: "Actualizando su lista de pasos" };
+      return { kind: "planning", label: tr("Actualizando su lista de pasos") };
     default:
       return { kind: "tool", label: name };
   }
@@ -361,12 +362,12 @@ export function applyLine(acc: FileAcc, o: Json): boolean {
         const text = String(b.text).trim();
         closing.text = (closing.text ? `${closing.text}\n\n${text}` : text).slice(-CLOSING_TEXT_MAX);
         setAction(acc, t, clip(text.replace(/\s+/g, " "), 120));
-        setActivity(acc, { kind: "responding", label: "Respondiendo", tool: null, inFlight: false, at: t });
+        setActivity(acc, { kind: "responding", label: tr("Respondiendo"), tool: null, inFlight: false, at: t });
       }
     }
     if (m.stop_reason === "end_turn") {
       acc.turnEndedAt = Math.max(acc.turnEndedAt, t);
-      setActivity(acc, { kind: "idle", label: "Turno terminado", tool: null, inFlight: false, at: t });
+      setActivity(acc, { kind: "idle", label: tr("Turno terminado"), tool: null, inFlight: false, at: t });
     }
     return true;
   }

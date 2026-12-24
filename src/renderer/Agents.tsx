@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { AgentDef, BundledAgent, InstallAgentsResult } from "../shared";
 import { ConfirmDialog } from "./Dialog";
 import { pushToast } from "./Toasts";
+import { t } from "../i18n/index.ts";
+import { rich } from "./rich";
 
 // "Agentes" section: MateIDE's own agents (orchestrator + backend, frontend, test) and the ones the repo defines in .claude/agents/.
 // MateIDE does not run models: invoking an agent types `claude --agent <name>` into a terminal. Installing copies MateIDE's
@@ -37,10 +39,10 @@ export function AgentsView({ root, branch, onTerminal, onOpenFile, installReques
     setBusy(false);
     setConfirmOverwrite(null);
     setConfirmInstall(false);
-    if (!r.ok) return pushToast({ title: "No se pudo instalar", body: r.error, tone: "warn" });
+    if (!r.ok) return pushToast({ title: t("No se pudo instalar"), body: r.error, tone: "warn" });
     setLast(r);
     const n = r.created.length + r.overwritten.length;
-    pushToast({ title: n > 0 ? `Agentes instalados (${n})` : "No se instaló nada", body: n > 0 ? ".claude/agents/" : "Ya existen en este repo.", tone: n > 0 ? "ok" : "info" });
+    pushToast({ title: n > 0 ? t("Agentes instalados ({n})", { n }) : t("No se instaló nada"), body: n > 0 ? ".claude/agents/" : t("Ya existen en este repo."), tone: n > 0 ? "ok" : "info" });
     reload();
   };
 
@@ -51,59 +53,59 @@ export function AgentsView({ root, branch, onTerminal, onOpenFile, installReques
 
   return (
     <div className="detail">
-      <h1>Agentes</h1>
-      <p className="muted">Agentes de Claude Code. También podés escribir <span className="mono">@</span> al inicio de una línea en la terminal.</p>
+      <h1>{t("Agentes")}</h1>
+      <p className="muted">{rich(t("Agentes de Claude Code. También podés escribir {at} al inicio de una línea en la terminal."), { at: <span className="mono">@</span> })}</p>
 
       {list && list.length === 0 && (
         <section className="card pad ag-empty" role="note">
-          <strong>Este repo no tiene agentes.</strong>
-          <p className="muted">Instalá los agentes básicos de MateIDE (<span className="mono">mate-help</span>, <span className="mono">mate-backend</span>, <span className="mono">mate-frontend</span>, <span className="mono">mate-test</span>) en <span className="mono">.claude/agents/</span>. Antes de copiar nada te muestro los archivos y pido confirmación.</p>
-          <button className="primary" disabled={busy || readOnly || !bundled} onClick={() => setConfirmInstall(true)} title={readOnly ? "Estás viendo una rama sin checkout" : undefined}>Instalar agentes básicos</button>
-          {readOnly && <p className="muted">Vista de solo lectura de una rama: cambiá a la rama (checkout) para instalar.</p>}
+          <strong>{t("Este repo no tiene agentes.")}</strong>
+          <p className="muted">{rich(t("Instalá los agentes básicos de MateIDE ({help}, {backend}, {frontend}, {test}) en {dir}. Antes de copiar nada te muestro los archivos y pido confirmación."), { help: <span className="mono">mate-help</span>, backend: <span className="mono">mate-backend</span>, frontend: <span className="mono">mate-frontend</span>, test: <span className="mono">mate-test</span>, dir: <span className="mono">.claude/agents/</span> })}</p>
+          <button className="primary" disabled={busy || readOnly || !bundled} onClick={() => setConfirmInstall(true)} title={readOnly ? t("Estás viendo una rama sin checkout") : undefined}>{t("Instalar agentes básicos")}</button>
+          {readOnly && <p className="muted">{t("Vista de solo lectura de una rama: cambiá a la rama (checkout) para instalar.")}</p>}
         </section>
       )}
 
-      <h2>Agentes MateIDE</h2>
-      <p className="muted"><span className="mono">mate-help</span> orquesta y delega en <span className="mono">mate-backend</span>, <span className="mono">mate-frontend</span> y <span className="mono">mate-test</span>. No dependen de ninguna tecnología: detectan el stack leyendo el repo.</p>
+      <h2>{t("Agentes MateIDE")}</h2>
+      <p className="muted">{rich(t("{help} orquesta y delega en {backend}, {frontend} y {test}. No dependen de ninguna tecnología: detectan el stack leyendo el repo."), { help: <span className="mono">mate-help</span>, backend: <span className="mono">mate-backend</span>, frontend: <span className="mono">mate-frontend</span>, test: <span className="mono">mate-test</span> })}</p>
       <div className="links">
-        <button className="primary" disabled={busy || readOnly || !bundled} onClick={() => setConfirmInstall(true)} title={readOnly ? "Estás viendo una rama sin checkout" : "Copia los que falten a .claude/agents/ de este repo"}>
-          Instalar agentes MateIDE
+        <button className="primary" disabled={busy || readOnly || !bundled} onClick={() => setConfirmInstall(true)} title={readOnly ? t("Estás viendo una rama sin checkout") : t("Copia los que falten a .claude/agents/ de este repo")}>
+          {t("Instalar agentes MateIDE")}
         </button>
-        {installedCount > 0 && <button disabled={busy || readOnly} onClick={() => setConfirmOverwrite(existing)}>Reinstalar (sobrescribir {installedCount})</button>}
+        {installedCount > 0 && <button disabled={busy || readOnly} onClick={() => setConfirmOverwrite(existing)}>{t("Reinstalar (sobrescribir {n})", { n: installedCount })}</button>}
       </div>
-      {readOnly && <p className="muted">Vista de solo lectura de una rama: cambiá a la rama (checkout) para instalar.</p>}
+      {readOnly && <p className="muted">{t("Vista de solo lectura de una rama: cambiá a la rama (checkout) para instalar.")}</p>}
       {last && (
         <p className="muted">
-          {last.created.length > 0 && <>Creados: <span className="mono">{last.created.join(", ")}</span>. </>}
-          {last.overwritten.length > 0 && <>Sobrescritos: <span className="mono">{last.overwritten.join(", ")}</span>. </>}
-          {last.skipped.length > 0 && <>Omitidos (ya existían): <span className="mono">{last.skipped.join(", ")}</span>.</>}
+          {last.created.length > 0 && <>{t("Creados:")} <span className="mono">{last.created.join(", ")}</span>. </>}
+          {last.overwritten.length > 0 && <>{t("Sobrescritos:")} <span className="mono">{last.overwritten.join(", ")}</span>. </>}
+          {last.skipped.length > 0 && <>{t("Omitidos (ya existían):")} <span className="mono">{last.skipped.join(", ")}</span>.</>}
         </p>
       )}
-      {!bundled && <p className="muted">Cargando…</p>}
+      {!bundled && <p className="muted">{t("Cargando…")}</p>}
       {bundled?.map((a) => (
         <section className="card pad" key={a.name}>
           <div className="story-head">
             <strong className="mono">{a.name}</strong>
-            <span className="muted">{a.installed ? "instalado en este repo" : "no instalado"}</span>
+            <span className="muted">{a.installed ? t("instalado en este repo") : t("no instalado")}</span>
             <span className="links">
-              <button disabled={!a.installed} onClick={() => onTerminal(`claude --agent ${a.name}`, a.name)}>Invocar en una terminal</button>
-              {a.installed && <button onClick={() => onOpenFile(`.claude/agents/${a.name}.md`)}>Ver definición</button>}
+              <button disabled={!a.installed} onClick={() => onTerminal(`claude --agent ${a.name}`, a.name)}>{t("Invocar en una terminal")}</button>
+              {a.installed && <button onClick={() => onOpenFile(`.claude/agents/${a.name}.md`)}>{t("Ver definición")}</button>}
             </span>
           </div>
           {a.description && <p>{a.description}</p>}
         </section>
       ))}
 
-      <h2>Agentes de este repo</h2>
-      {!list && <p className="muted">Cargando…</p>}
-      {others && others.length === 0 && <p className="muted">Este repo no define otros agentes en <span className="mono">.claude/agents/</span>.</p>}
+      <h2>{t("Agentes de este repo")}</h2>
+      {!list && <p className="muted">{t("Cargando…")}</p>}
+      {others && others.length === 0 && <p className="muted">{rich(t("Este repo no define otros agentes en {dir}."), { dir: <span className="mono">.claude/agents/</span> })}</p>}
       {others?.map((a) => (
         <section className="card pad" key={a.name}>
           <div className="story-head">
             <strong className="mono">{a.name}</strong>
             <span className="links">
-              <button onClick={() => onTerminal(`claude --agent ${a.name}`, a.name)}>Invocar en una terminal</button>
-              <button onClick={() => onOpenFile(a.path)}>Ver definición</button>
+              <button onClick={() => onTerminal(`claude --agent ${a.name}`, a.name)}>{t("Invocar en una terminal")}</button>
+              <button onClick={() => onOpenFile(a.path)}>{t("Ver definición")}</button>
             </span>
           </div>
           {a.description && <p>{a.description}</p>}
@@ -111,19 +113,19 @@ export function AgentsView({ root, branch, onTerminal, onOpenFile, installReques
       ))}
 
       {confirmInstall && bundled && (
-        <ConfirmDialog title="Instalar agentes MateIDE" confirmLabel="Instalar" busy={busy} onConfirm={() => void install(false)} onCancel={() => setConfirmInstall(false)}>
-          <p>Se van a crear estos archivos en <span className="mono">.claude/agents/</span> de este repo:</p>
+        <ConfirmDialog title={t("Instalar agentes MateIDE")} confirmLabel={t("Instalar")} busy={busy} onConfirm={() => void install(false)} onCancel={() => setConfirmInstall(false)}>
+          <p>{rich(t("Se van a crear estos archivos en {dir} de este repo:"), { dir: <span className="mono">.claude/agents/</span> })}</p>
           <ul className="plain">
             {bundled.map((a) => (
-              <li key={a.name}><span className="mono">.claude/agents/{a.name}.md</span> <span className="muted">{a.installed ? "(ya existe: se deja como está)" : "(nuevo)"}</span></li>
+              <li key={a.name}><span className="mono">.claude/agents/{a.name}.md</span> <span className="muted">{a.installed ? t("(ya existe: se deja como está)") : t("(nuevo)")}</span></li>
             ))}
           </ul>
-          <p className="muted">Quedan sin commitear en tu working tree. No se pisa ningún archivo existente.</p>
+          <p className="muted">{t("Quedan sin commitear en tu working tree. No se pisa ningún archivo existente.")}</p>
         </ConfirmDialog>
       )}
       {confirmOverwrite && (
-        <ConfirmDialog title="Sobrescribir agentes" confirmLabel="Sobrescribir" tone="danger" busy={busy} onConfirm={() => void install(true)} onCancel={() => setConfirmOverwrite(null)}>
-          <p>Se van a reemplazar con la versión de MateIDE estos archivos de <span className="mono">.claude/agents/</span>: <span className="mono">{confirmOverwrite.join(", ")}</span>. Los cambios locales que tengan se pierden.</p>
+        <ConfirmDialog title={t("Sobrescribir agentes")} confirmLabel={t("Sobrescribir")} tone="danger" busy={busy} onConfirm={() => void install(true)} onCancel={() => setConfirmOverwrite(null)}>
+          <p>{rich(t("Se van a reemplazar con la versión de MateIDE estos archivos de {dir}: {files}. Los cambios locales que tengan se pierden."), { dir: <span className="mono">.claude/agents/</span>, files: <span className="mono">{confirmOverwrite.join(", ")}</span> })}</p>
         </ConfirmDialog>
       )}
     </div>

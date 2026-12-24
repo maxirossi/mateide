@@ -1,18 +1,20 @@
 import { posix } from "node:path";
 import type { FileKind } from "../diagrams/inventory";
+import { t as tr } from "../../i18n/index.ts";
 
 // Which files matter for the schema, and how each migration format orders them. Detecting a format is not the same as
 // understanding it: only the formats listed in SUPPORTED are interpreted; the rest are reported as detected without support.
 
 export const DB_ANALYZER_VERSION = "db-sql@1";
 
+// Getters: translated when read, not when the module loads.
 export const SUPPORTED = [
-  { framework: "Flyway (SQL)", note: "V<versión>__nombre.sql ordenados por versión; los repetibles R__ al final; los U__ (undo) se ignoran." },
-  { framework: "golang-migrate (SQL)", note: "<n>_nombre.up.sql; los .down.sql se ignoran." },
-  { framework: "goose / dbmate / sql-migrate (SQL)", note: "Solo la sección Up (marcadores -- +goose Up, -- migrate:up, -- +migrate Up)." },
-  { framework: "Prisma Migrate (SQL) + schema.prisma", note: "migration.sql ordenados por carpeta; schema.prisma como fuente ORM separada." },
-  { framework: "SQL numerado", note: "<n>_nombre.sql en carpetas migrations/ o similares, orden numérico." },
-  { framework: "Archivo de esquema SQL", note: "schema.sql / structure.sql / dump.sql / init.sql como una fuente propia (no se mezcla con las migraciones)." },
+  { framework: "Flyway (SQL)", get note() { return tr("V<versión>__nombre.sql ordenados por versión; los repetibles R__ al final; los U__ (undo) se ignoran."); } },
+  { framework: "golang-migrate (SQL)", get note() { return tr("<n>_nombre.up.sql; los .down.sql se ignoran."); } },
+  { framework: "goose / dbmate / sql-migrate (SQL)", get note() { return tr("Solo la sección Up (marcadores -- +goose Up, -- migrate:up, -- +migrate Up)."); } },
+  { framework: "Prisma Migrate (SQL) + schema.prisma", get note() { return tr("migration.sql ordenados por carpeta; schema.prisma como fuente ORM separada."); } },
+  { get framework() { return tr("SQL numerado"); }, get note() { return tr("<n>_nombre.sql en carpetas migrations/ o similares, orden numérico."); } },
+  { get framework() { return tr("Archivo de esquema SQL"); }, get note() { return tr("schema.sql / structure.sql / dump.sql / init.sql como una fuente propia (no se mezcla con las migraciones)."); } },
 ];
 
 export type SqlFormat = "flyway" | "golang-migrate" | "numbered" | "prisma" | "schema-file" | "unrecognized";
@@ -38,8 +40,8 @@ export function classifySql(rel: string, text: string): Classified {
   if ((m = GOLANG.exec(base))) return { format: "golang-migrate", chainKey: `golang-migrate:${dir}`, framework: "golang-migrate", order: [Number(m[1])], role: m[3].toLowerCase() === "down" ? "down" : "up", label: `${m[1]}_${m[2]}` };
   const marker = /^\s*--\s*(\+goose\s+(up|down)|migrate:(up|down)|\+migrate\s+(up|down))/im.test(text);
   if ((m = NUMBERED.exec(base)) && (marker || MIGR_DIR.test(dir + "/")))
-    return { format: "numbered", chainKey: `numbered:${dir}`, framework: marker ? "goose / dbmate / sql-migrate" : "SQL numerado", order: [Number(m[1])], role: "up", label: base.replace(/\.sql$/i, "") };
-  if (SCHEMA_FILE.test(base)) return { format: "schema-file", chainKey: `schema:${rel}`, framework: "Archivo de esquema SQL", order: [0], role: "up", label: base };
+    return { format: "numbered", chainKey: `numbered:${dir}`, framework: marker ? "goose / dbmate / sql-migrate" : tr("SQL numerado"), order: [Number(m[1])], role: "up", label: base.replace(/\.sql$/i, "") };
+  if (SCHEMA_FILE.test(base)) return { format: "schema-file", chainKey: `schema:${rel}`, framework: tr("Archivo de esquema SQL"), order: [0], role: "up", label: base };
   return { format: "unrecognized", chainKey: "", framework: "", order: [], role: "up", label: base };
 }
 
@@ -84,7 +86,7 @@ export function detectOther(rel: string): { framework: string; where: string } |
   if (/(^|\/)migrations\/\d{4}_[^/]+\.py$/.test(rel)) return { framework: "Django", where: dir };
   if (/(^|\/)database\/migrations\/[^/]+\.php$/.test(rel)) return { framework: "Laravel", where: dir };
   if (/(^|\/)db\/migrate\/\d+_[^/]+\.rb$/.test(rel)) return { framework: "Rails (Active Record)", where: dir };
-  if (/(^|\/)migrations?\/[^/]+\.(js|ts|cjs|mjs)$/.test(rel) && !/\.(test|spec)\./.test(base)) return { framework: "Migraciones JS/TS (Knex, TypeORM, Sequelize…)", where: dir };
+  if (/(^|\/)migrations?\/[^/]+\.(js|ts|cjs|mjs)$/.test(rel) && !/\.(test|spec)\./.test(base)) return { framework: tr("Migraciones JS/TS (Knex, TypeORM, Sequelize…)"), where: dir };
   if (/(^|\/)(db\.)?changelog[\w.-]*\.(xml|ya?ml|json)$/i.test(rel)) return { framework: "Liquibase", where: dir };
   return null;
 }

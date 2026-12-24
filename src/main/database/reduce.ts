@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DbChain, DbColumn, DbConstraint, DbHistory, DbIndex, DbRef, DbTable } from "../../shared";
 import type { ColDef, ConDef, IdxDef, Name, Op } from "./sqlDdl";
+import { t as tr } from "../../i18n/index.ts";
 
 // Step "reduce state": applies structural operations (forward direction only) to an in-memory model of the schema.
 // It transforms metadata; nothing is executed. When an operation cannot be understood it is never skipped quietly: the
@@ -55,8 +56,8 @@ export class Reducer {
     const ids: string[] = []; const missing: string[] = [];
     for (const n of names) { const c = this.colByName(t, n); if (c) ids.push(c.id); else missing.push(n); }
     if (missing.length) {
-      if (t.knownCreation && t.uncertain.length === 0) this.conflicts.push(`${what}: ${t.name}(${missing.join(", ")}) usa columnas que no existen en el estado reconstruido (${ref.file}:${ref.startLine}).`);
-      this.uncertain(t, `${what} usa columnas no encontradas (${missing.join(", ")}) en ${ref.file}:${ref.startLine}`);
+      if (t.knownCreation && t.uncertain.length === 0) this.conflicts.push(tr("{what}: {name}({v}) usa columnas que no existen en el estado reconstruido ({file}:{startLine}).", { what, name: t.name, v: missing.join(", "), file: ref.file, startLine: ref.startLine }));
+      this.uncertain(t, tr("{what} usa columnas no encontradas ({v}) en {file}:{startLine}", { what, v: missing.join(", "), file: ref.file, startLine: ref.startLine }));
     }
     return { ids, missing };
   }
@@ -73,8 +74,8 @@ export class Reducer {
     if (cur) return cur;
     const t = this.newTable(n, ref, false);
     this.baselineUnknown = true;
-    t.uncertain.push(`La creación de «${n.name}» no está en las fuentes interpretadas (baseline desconocido); solo se conocen las operaciones posteriores.`);
-    this.hist(t.id, "table", "alter", `Primera aparición de ${n.name} sin su creación`, ref, true);
+    t.uncertain.push(tr("La creación de «{name}» no está en las fuentes interpretadas (baseline desconocido); solo se conocen las operaciones posteriores.", { name: n.name }));
+    this.hist(t.id, "table", "alter", tr("Primera aparición de {name} sin su creación", { name: n.name }), ref, true);
     return t;
   }
 
@@ -95,8 +96,8 @@ export class Reducer {
     if (target) {
       const r = fk.refColumns.map((n) => this.colByName(target, n));
       if (fk.refColumns.length && r.every(Boolean)) refIds = r.map((c) => c!.id);
-      else if (fk.refColumns.length) unc.push("columnas destino no encontradas en la tabla referenciada");
-    } else unc.push(`la tabla destino «${fk.refTable.name}» no está en las fuentes interpretadas`);
+      else if (fk.refColumns.length) unc.push(tr("columnas destino no encontradas en la tabla referenciada"));
+    } else unc.push(tr("la tabla destino «{name}» no está en las fuentes interpretadas", { name: fk.refTable.name }));
     const con: DbConstraint = {
       id: `con_${sha(`${t.id}|fk|${fk.name ?? ""}|${fk.columns.join(",")}|${fk.refTable.name}|${ref.file}|${ref.startLine}`)}`, kind: "fk", name: fk.name, columns: ids,
       ref: { tableId: target?.id ?? null, schema: fk.refTable.schema, table: fk.refTable.name, columns: refIds, columnNames: fk.refColumns }, onDelete: fk.onDelete, onUpdate: fk.onUpdate, createdBy: ref, uncertain: unc,
@@ -107,16 +108,16 @@ export class Reducer {
   }
   private addIndex(d: IdxDef, ref: DbRef) {
     const t = this.find(d.table) ?? this.ensure(d.table, ref);
-    if (d.name && t.indexes.some((i) => i.name && this.same(i.name, d.name!.name))) { if (d.ifNotExists) return; this.conflicts.push(`Índice duplicado ${d.name.name} en ${t.name} (${ref.file}:${ref.startLine}).`); this.uncertain(t, `índice ${d.name.name} definido dos veces`); return; }
+    if (d.name && t.indexes.some((i) => i.name && this.same(i.name, d.name!.name))) { if (d.ifNotExists) return; this.conflicts.push(tr("Índice duplicado {name} en {name2} ({file}:{startLine}).", { name: d.name.name, name2: t.name, file: ref.file, startLine: ref.startLine })); this.uncertain(t, tr("índice {name} definido dos veces", { name: d.name.name })); return; }
     const parts: DbIndex["parts"] = [];
     const unc: string[] = [];
     for (const p of d.parts) {
-      if (p.col) { const c = this.colByName(t, p.col); if (c) parts.push({ columnId: c.id }); else { parts.push({ expr: p.col }); unc.push(`columna ${p.col} no encontrada`); if (t.knownCreation) this.uncertain(t, `índice ${d.name?.name ?? ""} usa la columna ${p.col}, que no está en el estado reconstruido`); } } else parts.push({ expr: p.expr });
+      if (p.col) { const c = this.colByName(t, p.col); if (c) parts.push({ columnId: c.id }); else { parts.push({ expr: p.col }); unc.push(tr("columna {col} no encontrada", { col: p.col })); if (t.knownCreation) this.uncertain(t, tr("índice {v} usa la columna {col}, que no está en el estado reconstruido", { v: d.name?.name ?? "", col: p.col })); } } else parts.push({ expr: p.expr });
     }
     const idx: DbIndex = { id: `idx_${sha(`${t.id}|${d.name?.name ?? ""}|${ref.file}|${ref.startLine}`)}`, name: d.name?.name ?? null, parts, unique: d.unique, where: d.where, method: d.method, include: d.include, createdBy: ref, uncertain: unc };
     t.indexes.push(idx);
     this.owner.set(idx.id, t.id);
-    this.hist(idx.id, "index", "create", `${d.unique ? "ÍNDICE ÚNICO" : "ÍNDICE"} ${idx.name ?? ""} en ${t.name}${d.where ? " (parcial)" : ""}`, ref);
+    this.hist(idx.id, "index", "create", tr("{v} {v2} en {name}{v3}", { v: d.unique ? tr("ÍNDICE ÚNICO") : tr("ÍNDICE"), v2: idx.name ?? "", name: t.name, v3: d.where ? tr(" (parcial)") : "" }), ref);
   }
 
   /** Marks the effect of an unsupported/dynamic change. */
@@ -144,7 +145,7 @@ export class Reducer {
         if (exist && exist.knownCreation) {
           if (o.ifNotExists) return;
           this.conflicts.push(`CREATE TABLE ${o.table.name} sobre una tabla que ya existía en el estado reconstruido (${ref.file}:${ref.startLine}).`);
-          this.uncertain(exist, `creada dos veces (${ref.file}:${ref.startLine})`);
+          this.uncertain(exist, tr("creada dos veces ({file}:{startLine})", { file: ref.file, startLine: ref.startLine }));
           return;
         }
         if (exist) this.tables.delete(this.key(o.table)); // a placeholder: now its creation is known
@@ -155,7 +156,7 @@ export class Reducer {
         for (const cd of o.cols) {
           const col = this.mkCol(cd, t, ref);
           t.columns.push(col);
-          this.hist(col.id, "column", "create", `Columna ${col.name} ${col.type ?? ""}`.trim(), col.createdBy!);
+          this.hist(col.id, "column", "create", tr("Columna {name} {v}", { name: col.name, v: col.type ?? "" }).trim(), col.createdBy!);
         }
         for (const cd of o.cols) {
           if (cd.inlinePk) this.addCon(t, "pk", null, [cd.name], this.at(ref, cd.line));
@@ -171,9 +172,9 @@ export class Reducer {
         for (const n of o.tables) {
           const t = this.find(n);
           if (!t) {
-            if (o.ifExists) { if (this.baselineUnknown || this.unknownReach) this.conflicts.push(`DROP TABLE IF EXISTS ${n.name}: con historial incompleto no se sabe si existía (${ref.file}:${ref.startLine}).`); continue; }
+            if (o.ifExists) { if (this.baselineUnknown || this.unknownReach) this.conflicts.push(tr("DROP TABLE IF EXISTS {name}: con historial incompleto no se sabe si existía ({file}:{startLine}).", { name: n.name, file: ref.file, startLine: ref.startLine })); continue; }
             this.baselineUnknown = true;
-            this.conflicts.push(`DROP TABLE ${n.name}: la tabla no figura en el estado reconstruido (baseline desconocido) (${ref.file}:${ref.startLine}).`);
+            this.conflicts.push(tr("DROP TABLE {name}: la tabla no figura en el estado reconstruido (baseline desconocido) ({file}:{startLine}).", { name: n.name, file: ref.file, startLine: ref.startLine }));
             this.dropped.push({ id: `tbl_${sha(`${this.chainId}|${ref.file}|${ref.startLine}|${n.name}`)}`, schema: n.schema, name: n.name, ref });
             continue;
           }
@@ -182,7 +183,7 @@ export class Reducer {
           this.hist(t.id, "table", "drop", `DROP TABLE ${t.name}`, ref);
           for (const other of this.tables.values()) {
             const gone = other.constraints.filter((c) => c.kind === "fk" && c.ref?.tableId === t.id);
-            if (gone.length) { other.constraints = other.constraints.filter((c) => !gone.includes(c)); for (const g of gone) this.hist(g.id, "constraint", "drop", `FK ${g.name ?? ""} eliminada al borrar ${t.name}`, ref); }
+            if (gone.length) { other.constraints = other.constraints.filter((c) => !gone.includes(c)); for (const g of gone) this.hist(g.id, "constraint", "drop", tr("FK {v} eliminada al borrar {name}", { v: g.name ?? "", name: t.name }), ref); }
           }
         }
         return;
@@ -200,7 +201,7 @@ export class Reducer {
         const t = o.ifTableExists && !this.find(o.table) ? null : this.ensure(o.table, ref);
         if (!t) return;
         const ex = this.colByName(t, o.col.name);
-        if (ex) { if (o.ifNotExists) return; this.conflicts.push(`ADD COLUMN ${t.name}.${o.col.name}: la columna ya existía (${ref.file}:${ref.startLine}).`); this.uncertain(t, `columna ${o.col.name} agregada dos veces`); return; }
+        if (ex) { if (o.ifNotExists) return; this.conflicts.push(tr("ADD COLUMN {name}.{name2}: la columna ya existía ({file}:{startLine}).", { name: t.name, name2: o.col.name, file: ref.file, startLine: ref.startLine })); this.uncertain(t, tr("columna {name} agregada dos veces", { name: o.col.name })); return; }
         const col = this.mkCol(o.col, t, ref);
         t.columns.push(col);
         this.hist(col.id, "column", "create", `ADD COLUMN ${col.name} ${col.type ?? ""}`.trim(), col.createdBy!);
@@ -214,24 +215,24 @@ export class Reducer {
         const t = this.ensure(o.table, ref);
         const c = this.colByName(t, o.column);
         if (!c) {
-          if (!o.ifExists && t.knownCreation && t.uncertain.length === 0) { this.conflicts.push(`DROP COLUMN ${t.name}.${o.column}: la columna no existía en el estado reconstruido (${ref.file}:${ref.startLine}).`); this.uncertain(t, `se eliminó ${o.column}, que no figuraba`); }
-          this.hist(`col_${sha(`${t.id}|${o.column}|drop`)}`, "column", "drop", `DROP COLUMN ${o.column} (no figuraba en las fuentes interpretadas)`, ref, true, t.id);
+          if (!o.ifExists && t.knownCreation && t.uncertain.length === 0) { this.conflicts.push(tr("DROP COLUMN {name}.{column}: la columna no existía en el estado reconstruido ({file}:{startLine}).", { name: t.name, column: o.column, file: ref.file, startLine: ref.startLine })); this.uncertain(t, tr("se eliminó {column}, que no figuraba", { column: o.column })); }
+          this.hist(`col_${sha(`${t.id}|${o.column}|drop`)}`, "column", "drop", tr("DROP COLUMN {column} (no figuraba en las fuentes interpretadas)", { column: o.column }), ref, true, t.id);
           return;
         }
         t.columns = t.columns.filter((x) => x !== c);
         this.hist(c.id, "column", "drop", `DROP COLUMN ${c.name}`, ref);
-        for (const k of t.constraints.filter((k) => k.columns.includes(c.id))) { t.constraints = t.constraints.filter((x) => x !== k); this.hist(k.id, "constraint", "drop", `${k.kind.toUpperCase()} ${k.name ?? ""} eliminada con la columna ${c.name}`, ref); }
-        for (const ix of t.indexes.filter((i) => i.parts.some((p) => p.columnId === c.id))) { t.indexes = t.indexes.filter((x) => x !== ix); this.hist(ix.id, "index", "drop", `Índice ${ix.name ?? ""} eliminado con la columna ${c.name}`, ref); }
+        for (const k of t.constraints.filter((k) => k.columns.includes(c.id))) { t.constraints = t.constraints.filter((x) => x !== k); this.hist(k.id, "constraint", "drop", tr("{v} {v2} eliminada con la columna {name}", { v: k.kind.toUpperCase(), v2: k.name ?? "", name: c.name }), ref); }
+        for (const ix of t.indexes.filter((i) => i.parts.some((p) => p.columnId === c.id))) { t.indexes = t.indexes.filter((x) => x !== ix); this.hist(ix.id, "index", "drop", tr("Índice {v} eliminado con la columna {name}", { v: ix.name ?? "", name: c.name }), ref); }
         for (const other of this.tables.values()) {
           const gone = other.constraints.filter((k) => k.kind === "fk" && k.ref?.tableId === t.id && k.ref.columns.includes(c.id));
-          for (const g of gone) { other.constraints = other.constraints.filter((x) => x !== g); this.hist(g.id, "constraint", "drop", `FK ${g.name ?? ""} eliminada al borrar ${t.name}.${c.name}`, ref); }
+          for (const g of gone) { other.constraints = other.constraints.filter((x) => x !== g); this.hist(g.id, "constraint", "drop", tr("FK {v} eliminada al borrar {name}.{name2}", { v: g.name ?? "", name: t.name, name2: c.name }), ref); }
         }
         return;
       }
       case "renameColumn": {
         const t = this.ensure(o.table, ref);
         const c = this.colByName(t, o.from);
-        if (!c) { this.uncertain(t, `RENAME COLUMN ${o.from} → ${o.to}: la columna no figuraba (${ref.file}:${ref.startLine})`); const n = this.mkCol({ name: o.to, nameQuoted: false, type: null, nullable: "unknown", default: { kind: "none" }, identity: null, comment: null, inlinePk: false, inlineUnique: false, inlineFk: null, inlineChecks: [], line: ref.startLine }, t, ref); n.uncertain.push("renombrada desde una columna cuya creación no está en las fuentes"); n.type = null; t.columns.push(n); return; }
+        if (!c) { this.uncertain(t, tr("RENAME COLUMN {from} → {to}: la columna no figuraba ({file}:{startLine})", { from: o.from, to: o.to, file: ref.file, startLine: ref.startLine })); const n = this.mkCol({ name: o.to, nameQuoted: false, type: null, nullable: "unknown", default: { kind: "none" }, identity: null, comment: null, inlinePk: false, inlineUnique: false, inlineFk: null, inlineChecks: [], line: ref.startLine }, t, ref); n.uncertain.push(tr("renombrada desde una columna cuya creación no está en las fuentes")); n.type = null; t.columns.push(n); return; }
         c.name = o.to; c.modifiedBy = ref;
         this.hist(c.id, "column", "rename", `${o.from} → ${o.to}`, ref);
         return;
@@ -239,12 +240,12 @@ export class Reducer {
       case "alterColumn": {
         const t = this.ensure(o.table, ref);
         let c = this.colByName(t, o.column);
-        if (!c) { c = this.mkCol({ name: o.column, nameQuoted: false, type: null, nullable: "unknown", default: { kind: "none" }, identity: null, comment: null, inlinePk: false, inlineUnique: false, inlineFk: null, inlineChecks: [], line: ref.startLine }, t, ref); c.default = { kind: "unknown" }; c.uncertain.push("su creación no está en las fuentes interpretadas"); c.createdBy = null; t.columns.push(c); if (t.knownCreation) this.uncertain(t, `ALTER COLUMN ${o.column}: la columna no figuraba`); }
+        if (!c) { c = this.mkCol({ name: o.column, nameQuoted: false, type: null, nullable: "unknown", default: { kind: "none" }, identity: null, comment: null, inlinePk: false, inlineUnique: false, inlineFk: null, inlineChecks: [], line: ref.startLine }, t, ref); c.default = { kind: "unknown" }; c.uncertain.push(tr("su creación no está en las fuentes interpretadas")); c.createdBy = null; t.columns.push(c); if (t.knownCreation) this.uncertain(t, tr("ALTER COLUMN {column}: la columna no figuraba", { column: o.column })); }
         const bits: string[] = [];
-        if (o.type !== undefined) { bits.push(`tipo ${c.type ?? "?"} → ${o.type}`); c.type = o.type; }
-        if (o.nullable) { bits.push(o.nullable === "no" ? "NOT NULL" : "admite NULL"); c.nullable = o.nullable; }
-        if (o.default) { bits.push(o.default.kind === "none" ? "sin default" : `default ${o.default.expr}`); c.default = o.default.kind === "none" ? { kind: "none" } : { kind: "expr", expr: o.default.expr }; }
-        if (o.identity !== undefined) { bits.push("sin identidad"); c.identity = o.identity; }
+        if (o.type !== undefined) { bits.push(tr("tipo {v} → {type}", { v: c.type ?? "?", type: o.type })); c.type = o.type; }
+        if (o.nullable) { bits.push(o.nullable === "no" ? "NOT NULL" : tr("admite NULL")); c.nullable = o.nullable; }
+        if (o.default) { bits.push(o.default.kind === "none" ? tr("sin default") : `default ${o.default.expr}`); c.default = o.default.kind === "none" ? { kind: "none" } : { kind: "expr", expr: o.default.expr }; }
+        if (o.identity !== undefined) { bits.push(tr("sin identidad")); c.identity = o.identity; }
         c.modifiedBy = ref;
         this.hist(c.id, "column", "alter", `ALTER COLUMN ${c.name}: ${bits.join(", ")}`, ref);
         return;
@@ -252,7 +253,7 @@ export class Reducer {
       case "redefineColumn": {
         const t = this.ensure(o.table, ref);
         const old = this.colByName(t, o.old);
-        if (!old) { this.uncertain(t, `MODIFY/CHANGE ${o.old}: la columna no figuraba`); return; }
+        if (!old) { this.uncertain(t, tr("MODIFY/CHANGE {old}: la columna no figuraba", { old: o.old })); return; }
         const was = old.name;
         old.name = o.col.name; old.type = o.col.type; old.nullable = o.col.nullable; old.default = o.col.default.kind === "none" ? { kind: "none" } : { kind: "expr", expr: o.col.default.expr }; old.identity = o.col.identity; old.comment = o.col.comment ?? old.comment; old.modifiedBy = ref;
         this.hist(old.id, "column", was === old.name ? "alter" : "rename", `MODIFY/CHANGE ${was}${was === old.name ? "" : ` → ${old.name}`}: ${old.type ?? ""}`, ref);
@@ -264,16 +265,16 @@ export class Reducer {
         const k = this.findCon(t, o.name);
         if (!k) {
           if (o.ifExists && t.knownCreation) return;
-          this.uncertain(t, `DROP CONSTRAINT ${o.name}: no coincide con ninguna restricción reconstruida (${ref.file}:${ref.startLine})`);
-          this.hist(`con_${sha(`${t.id}|${o.name}|drop`)}`, "constraint", "drop", `DROP CONSTRAINT ${o.name} (no figuraba)`, ref, true, t.id);
+          this.uncertain(t, tr("DROP CONSTRAINT {name}: no coincide con ninguna restricción reconstruida ({file}:{startLine})", { name: o.name, file: ref.file, startLine: ref.startLine }));
+          this.hist(`con_${sha(`${t.id}|${o.name}|drop`)}`, "constraint", "drop", tr("DROP CONSTRAINT {name} (no figuraba)", { name: o.name }), ref, true, t.id);
           return;
         }
         t.constraints = t.constraints.filter((x) => x !== k);
         this.hist(k.id, "constraint", "drop", `DROP CONSTRAINT ${k.name ?? o.name}`, ref);
         return;
       }
-      case "dropPk": { const t = this.ensure(o.table, ref); const k = t.constraints.find((x) => x.kind === "pk"); if (k) { t.constraints = t.constraints.filter((x) => x !== k); this.hist(k.id, "constraint", "drop", "DROP PRIMARY KEY", ref); } else this.uncertain(t, "DROP PRIMARY KEY sin clave primaria reconstruida"); return; }
-      case "renameConstraint": { const t = this.ensure(o.table, ref); const k = this.findCon(t, o.from); if (k) { k.name = o.to; this.hist(k.id, "constraint", "rename", `${o.from} → ${o.to}`, ref); } else this.uncertain(t, `RENAME CONSTRAINT ${o.from}: no figuraba`); return; }
+      case "dropPk": { const t = this.ensure(o.table, ref); const k = t.constraints.find((x) => x.kind === "pk"); if (k) { t.constraints = t.constraints.filter((x) => x !== k); this.hist(k.id, "constraint", "drop", "DROP PRIMARY KEY", ref); } else this.uncertain(t, tr("DROP PRIMARY KEY sin clave primaria reconstruida")); return; }
+      case "renameConstraint": { const t = this.ensure(o.table, ref); const k = this.findCon(t, o.from); if (k) { k.name = o.to; this.hist(k.id, "constraint", "rename", `${o.from} → ${o.to}`, ref); } else this.uncertain(t, tr("RENAME CONSTRAINT {from}: no figuraba", { from: o.from })); return; }
       case "createIndex": this.addIndex(o.idx, ref); return;
       case "dropIndex": {
         for (const n of o.names) {
@@ -281,7 +282,7 @@ export class Reducer {
           for (const t of this.tables.values()) for (const i of t.indexes) if (i.name && this.same(i.name, n.name) && (!o.table || this.find(o.table) === t)) hits.push({ t, i });
           if (hits.length === 0) {
             if (o.ifExists && !this.baselineUnknown && !this.unknownReach) continue;
-            this.conflicts.push(`DROP INDEX ${n.name}: no figura en el estado reconstruido (${ref.file}:${ref.startLine}).`);
+            this.conflicts.push(tr("DROP INDEX {name}: no figura en el estado reconstruido ({file}:{startLine}).", { name: n.name, file: ref.file, startLine: ref.startLine }));
             this.unknownReach ??= ref;
             continue;
           }
@@ -291,7 +292,7 @@ export class Reducer {
         }
         return;
       }
-      case "renameIndex": { for (const t of this.tables.values()) { const i = t.indexes.find((x) => x.name && this.same(x.name, o.from.name)); if (i) { i.name = o.to; this.hist(i.id, "index", "rename", `${o.from.name} → ${o.to}`, ref); return; } } this.conflicts.push(`RENAME INDEX ${o.from.name}: no figura (${ref.file}:${ref.startLine}).`); return; }
+      case "renameIndex": { for (const t of this.tables.values()) { const i = t.indexes.find((x) => x.name && this.same(x.name, o.from.name)); if (i) { i.name = o.to; this.hist(i.id, "index", "rename", `${o.from.name} → ${o.to}`, ref); return; } } this.conflicts.push(tr("RENAME INDEX {name}: no figura ({file}:{startLine}).", { name: o.from.name, file: ref.file, startLine: ref.startLine })); return; }
       case "comment": { const t = this.find(o.table); const c = t && this.colByName(t, o.column); if (c) c.comment = o.text; return; }
       case "tableUncertain": { const t = this.ensure(o.table, ref); this.uncertain(t, `${o.reason} (${ref.file}:${ref.startLine})`); this.blockers.push({ ref, message: o.reason }); this.hist(t.id, "table", "alter", o.reason, ref, true, t.id); return; }
     }
@@ -329,7 +330,7 @@ export class Reducer {
         if (k.kind !== "fk" || !k.ref) continue;
         if (!k.ref.tableId) {
           const target = list.find((x) => this.same(x.name, k.ref!.table) && (!k.ref!.schema || (x.schema && this.same(x.schema, k.ref!.schema))));
-          if (target) { k.ref.tableId = target.id; k.uncertain = k.uncertain.filter((u) => !u.includes("no está en las fuentes")); }
+          if (target) { k.ref.tableId = target.id; k.uncertain = k.uncertain.filter((u) => !u.includes(tr("no está en las fuentes"))); }
         }
         const target = k.ref.tableId ? byId.get(k.ref.tableId) : undefined;
         if (target) {
@@ -339,14 +340,14 @@ export class Reducer {
             else { const pk = target.constraints.find((c) => c.kind === "pk"); if (pk) k.ref.columns = [...pk.columns]; }
           }
           k.ref.columnNames = k.ref.columns.map((id) => target.columns.find((c) => c.id === id)?.name ?? "?");
-          if (k.ref.columns.length && k.ref.columns.length === k.columns.length) k.uncertain = k.uncertain.filter((u) => !u.includes("columnas destino"));
-          else if (!k.uncertain.some((u) => u.includes("columnas destino"))) k.uncertain.push("columnas destino no determinadas");
+          if (k.ref.columns.length && k.ref.columns.length === k.columns.length) k.uncertain = k.uncertain.filter((u) => !u.includes(tr("columnas destino")));
+          else if (!k.uncertain.some((u) => u.includes(tr("columnas destino")))) k.uncertain.push(tr("columnas destino no determinadas"));
         }
       }
     }
     for (const t of list) {
       t.history = this.history.filter((h) => this.owner.get(h.objectId) === t.id);
-      if (this.unknownReach) this.uncertain(t, `Cambio de alcance desconocido en ${this.unknownReach.file}:${this.unknownReach.startLine}: no se puede afirmar que la tabla esté completa.`);
+      if (this.unknownReach) this.uncertain(t, tr("Cambio de alcance desconocido en {file}:{startLine}: no se puede afirmar que la tabla esté completa.", { file: this.unknownReach.file, startLine: this.unknownReach.startLine }));
     }
     return list;
   }

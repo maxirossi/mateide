@@ -16,6 +16,8 @@ import type { TraceEvent } from "../shared";
 import { useTheme } from "./theme";
 import { Payload } from "./JsonView";
 import { REASON_HINT, REASON_LABEL, agentTokens, fmtDuration, fmtTokens } from "./delegation";
+import { t } from "../i18n/index.ts";
+import { useLang } from "../i18n/useLang.ts";
 
 type Category = "planning" | "frontend" | "backend" | "testing" | "security" | "devops" | "infra";
 
@@ -59,22 +61,24 @@ type AgentData = { event: TraceEvent; category: Category; selected: boolean; cos
 type ToolsData = { counts: [string, number][]; errors: number; selected: boolean; event: null };
 
 function TurnNode({ data }: NodeProps<Node<TurnData>>) {
+  useLang();
   return (
     <div className="g-node g-turn" style={{ width: TURN_W }}>
       <Handle type="source" position={Position.Right} className="g-handle" />
       <Handle type="target" position={Position.Top} className="g-handle" />
       <Handle type="source" id="down" position={Position.Bottom} className="g-handle" />
       <div className="g-row">
-        <strong>Turno {data.turn}</strong>
+        <strong>{t("Turno {n}", { n: data.turn })}</strong>
         <span className="muted mono">{data.time}</span>
       </div>
       <p className="g-desc">«{data.label}»</p>
-      <p className="g-meta">{data.agents} agentes · {data.tools} tools</p>
+      <p className="g-meta">{t("{agents} agentes · {tools} tools", { agents: data.agents, tools: data.tools })}</p>
     </div>
   );
 }
 
 function AgentNode({ data }: NodeProps<Node<AgentData>>) {
+  useLang();
   const color = CAT_COLOR[data.category];
   const a = data.event.agent;
   const ok = !data.event.isError && (a?.finished ?? true);
@@ -91,7 +95,7 @@ function AgentNode({ data }: NodeProps<Node<AgentData>>) {
       {a?.description && <p className="g-desc">{a.description}</p>}
       {a && <p className="g-meta">{REASON_LABEL[a.reason]}</p>}
       <div className="g-row g-meta">
-        <span className={ok ? "g-ok" : "g-warn"}>{data.event.isError ? "✕ error" : a?.finished === false ? "● en curso" : "✓ ok"}</span>
+        <span className={ok ? "g-ok" : "g-warn"}>{data.event.isError ? "✕ error" : a?.finished === false ? `● ${t("en curso")}` : "✓ ok"}</span>
         <span>{a?.toolCalls ?? 0} tools</span>
         <span className={data.costly ? "g-warn" : ""}>{fmtTokens(agentTokens(data.event))} tok{data.costly ? " ▲" : ""}</span>
         {a?.model && <span className="muted">{a.model.replace("claude-", "")}</span>}
@@ -196,14 +200,14 @@ export function AgentGraph({ events, costly }: { events: TraceEvent[]; costly: S
   const built = useMemo(() => build(events, selected, costly), [events, selected, costly]);
   const picked = built.events.get(selected) ?? null;
 
-  if (built.nodes.length === 0) return <p className="muted">Sin turnos para graficar.</p>;
+  if (built.nodes.length === 0) return <p className="muted">{t("Sin turnos para graficar.")}</p>;
   return (
     <div className="graph-wrap">
       <div className="graph-legend">
         {[...built.categories.entries()].map(([c, n]) => (
           <span key={c}><i className="g-dot" style={{ background: CAT_COLOR[c] }} /> {CAT_LABEL[c]} {n}</span>
         ))}
-        {built.categories.size === 0 && <span className="muted">Esta sesión no delegó en subagentes.</span>}
+        {built.categories.size === 0 && <span className="muted">{t("Esta sesión no delegó en subagentes.")}</span>}
       </div>
       <div className="graph-body">
         <div className="graph-canvas">
@@ -233,7 +237,7 @@ export function AgentGraph({ events, costly }: { events: TraceEvent[]; costly: S
                 {e.agent && (
                   <p className="muted small">
                     {REASON_LABEL[e.agent.reason]} — {REASON_HINT[e.agent.reason]}<br />
-                    {fmtTokens(e.agent.inputTokens)} in / {fmtTokens(e.agent.outputTokens)} out / {fmtTokens(e.agent.cacheReadTokens)} cache · {fmtDuration(e.durationMs) || "sin duración"}
+                    {fmtTokens(e.agent.inputTokens)} in / {fmtTokens(e.agent.outputTokens)} out / {fmtTokens(e.agent.cacheReadTokens)} cache · {fmtDuration(e.durationMs) || t("sin duración")}
                   </p>
                 )}
                 <p className="mono g-sum">{e.summary}</p>

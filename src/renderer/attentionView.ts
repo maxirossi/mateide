@@ -1,4 +1,5 @@
 import type { Attention, ObservedSession } from "../shared";
+import { t } from "../i18n/index.ts";
 
 // Presentation rules for "this session needs a person". Pure (no React), so they can be tested. Nothing here answers, focuses or
 // changes anything: it only decides what to show and how sure the screen is allowed to sound.
@@ -17,20 +18,20 @@ export const forAgent = (s: ObservedSession, agentId: string): Attention[] => s.
 
 /** What the badge says. A free-text detection is always "possible"; only observed evidence is allowed to say "waiting". */
 export function attentionLabel(a: Attention): string {
-  if (a.kind === "possible-question") return "Posible pregunta";
-  if (a.kind === "permission-request") return a.confidence === "confirmed" ? "Esperando permiso" : "Posible permiso";
-  if (a.kind === "approval-request") return "Esperando aprobación";
-  if (a.kind === "structured-question") return "Esperando decisión";
-  return "Requiere atención";
+  if (a.kind === "possible-question") return t("Posible pregunta");
+  if (a.kind === "permission-request") return a.confidence === "confirmed" ? t("Esperando permiso") : t("Posible permiso");
+  if (a.kind === "approval-request") return t("Esperando aprobación");
+  if (a.kind === "structured-question") return t("Esperando decisión");
+  return t("Requiere atención");
 }
 
-export const CONFIDENCE_LABEL: Record<Attention["confidence"], string> = { confirmed: "Confirmado", inferred: "Inferido", unknown: "Sin confirmar" };
+export const CONFIDENCE_LABEL: Record<Attention["confidence"], string> = { get confirmed() { return t("Confirmado"); }, get inferred() { return t("Inferido"); }, get unknown() { return t("Sin confirmar"); } };
 
-export const STATUS_LABEL: Record<Attention["status"], string> = { pending: "Pendiente", resolved: "Respondida", cancelled: "Cancelada", superseded: "Reemplazada", unknown: "Estado desconocido" };
+export const STATUS_LABEL: Record<Attention["status"], string> = { get pending() { return t("Pendiente"); }, get resolved() { return t("Respondida"); }, get cancelled() { return t("Cancelada"); }, get superseded() { return t("Reemplazada"); }, get unknown() { return t("Estado desconocido"); } };
 
 export function waitText(ms: number): string {
   const m = Math.max(0, Math.round(ms / 60_000));
-  if (m < 1) return "menos de 1 min";
+  if (m < 1) return t("menos de 1 min");
   if (m < 60) return `${m} min`;
   const h = Math.floor(m / 60);
   return h < 24 ? `${h} h ${String(m % 60).padStart(2, "0")} min` : `${Math.floor(h / 24)} d`;

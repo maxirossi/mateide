@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { X } from "./icons";
 import { Icon } from "./icons";
+import { getLang, t } from "../i18n/index.ts";
 
 // Small toast stack, bottom right. Anything in the renderer can call pushToast(); the host renders them.
 
@@ -38,21 +39,21 @@ export function ToastHost() {
   }, []);
   if (toasts.length === 0) return null;
   return (
-    <div className="toasts" role="region" aria-label="Avisos" aria-live="polite">
-      {toasts.map((t) => (
-        <div key={t.id} className={`toast toast-${t.tone ?? "info"}`} role="status">
+    <div className="toasts" role="region" aria-label={getLang() === "en" ? "Notifications" : "Avisos"} aria-live="polite">
+      {toasts.map((toast) => (
+        <div key={toast.id} className={`toast toast-${toast.tone ?? "info"}`} role="status">
           <div className="toast-main">
-            <strong>{t.title}</strong>
-            {t.body && <span className="toast-body">{t.body}</span>}
-            {t.actions && (
+            <strong>{toast.title}</strong>
+            {toast.body && <span className="toast-body">{toast.body}</span>}
+            {toast.actions && (
               <div className="toast-actions">
-                {t.actions.map((a) => (
-                  <button key={a.label} onClick={() => (a.run(), dismiss(t.id))}>{a.label}</button>
+                {toast.actions.map((a) => (
+                  <button key={a.label} onClick={() => (a.run(), dismiss(toast.id))}>{a.label}</button>
                 ))}
               </div>
             )}
           </div>
-          <button className="toast-x" aria-label="Cerrar aviso" onClick={() => dismiss(t.id)}>
+          <button className="toast-x" aria-label={t("Cerrar aviso")} onClick={() => dismiss(toast.id)}>
             <Icon icon={X} size={14} />
           </button>
         </div>

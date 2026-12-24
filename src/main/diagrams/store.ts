@@ -9,6 +9,7 @@ import { ARCH_ANALYZER_VERSION } from "./archGraph";
 import { takeInventory } from "./inventory";
 import { JS_ANALYZER_VERSION } from "./jsExtractor";
 import { SCHEMA_VERSION, validateSnapshot } from "./validate";
+import { t } from "../../i18n/index.ts";
 
 // Local persistence: <userData>/diagrams/<repoKey>/<id>.json (facts) and <id>.view.json (presentation). Never inside the analysed
 // repo. Writes are atomic (temp file + rename), so a crash or a failed regeneration never leaves a half-written or lost diagram.
@@ -40,9 +41,9 @@ export const defaultPresentation = (): DiagramPresentation => ({ collapsed: [], 
 
 export function saveSnapshot(root: string, snap: DiagramSnapshot, base?: string): DiagramSnapshot {
   const problems = validateSnapshot(snap);
-  if (problems.length) throw new Error(`Snapshot inválido: ${problems[0]}`);
+  if (problems.length) throw new Error(t("Snapshot inválido: {v}", { v: problems[0] }));
   if (!snap.id) snap = { ...snap, id: randomUUID() };
-  if (!safeId(snap.id)) throw new Error("Id de diagrama inválido.");
+  if (!safeId(snap.id)) throw new Error(t("Id de diagrama inválido."));
   atomicWrite(join(dirFor(root, base), `${snap.id}.json`), JSON.stringify(snap));
   return snap;
 }
@@ -111,7 +112,7 @@ export function staleness(root: string, s: DiagramSnapshot): DiagramStale {
   try {
     inv = takeInventory(root, s.scope, DEFAULT_DIAGRAM_LIMITS);
   } catch {
-    return { stale: true, reasons: ["No se pudo leer el repositorio para comprobar cambios."], added, removed, modified };
+    return { stale: true, reasons: [t("No se pudo leer el repositorio para comprobar cambios.")], added, removed, modified };
   }
   const now = new Map(inv.files.map((f) => [f.rel, f]));
   const docNames = new Set(["README.md", "ARCHITECTURE.md", "docs/architecture.md"]);
@@ -137,12 +138,12 @@ export function staleness(root: string, s: DiagramSnapshot): DiagramStale {
   }
   const had = new Set(s.manifest.map((m) => m.relativePath));
   for (const rel of now.keys()) if (!had.has(rel)) added.push(rel);
-  if (modified.length) reasons.push(`${modified.length} archivo(s) modificado(s)`);
-  if (added.length) reasons.push(`${added.length} archivo(s) nuevo(s)`);
-  if (removed.length) reasons.push(`${removed.length} archivo(s) eliminado(s) o renombrado(s)`);
+  if (modified.length) reasons.push(t("{n} archivo(s) modificado(s)", { n: modified.length }));
+  if (added.length) reasons.push(t("{n} archivo(s) nuevo(s)", { n: added.length }));
+  if (removed.length) reasons.push(t("{n} archivo(s) eliminado(s) o renombrado(s)", { n: removed.length }));
   const g = gitInfo(root);
-  if (g.branch !== s.branch) reasons.push(`cambió la rama (${s.branch ?? "sin rama"} → ${g.branch ?? "sin rama"})`);
-  else if (g.head !== s.headCommit) reasons.push("hay commits nuevos");
-  if (s.analyzerVersions["js-ts"] !== JS_ANALYZER_VERSION || (s.view === "architecture" && s.analyzerVersions.arch !== ARCH_ANALYZER_VERSION)) reasons.push("cambió la versión del analizador");
+  if (g.branch !== s.branch) reasons.push(t("cambió la rama ({v} → {v2})", { v: s.branch ?? t("sin rama"), v2: g.branch ?? t("sin rama") }));
+  else if (g.head !== s.headCommit) reasons.push(t("hay commits nuevos"));
+  if (s.analyzerVersions["js-ts"] !== JS_ANALYZER_VERSION || (s.view === "architecture" && s.analyzerVersions.arch !== ARCH_ANALYZER_VERSION)) reasons.push(t("cambió la versión del analizador"));
   return { stale: reasons.length > 0, reasons, added: added.slice(0, 50), removed: removed.slice(0, 50), modified: modified.slice(0, 50) };
 }

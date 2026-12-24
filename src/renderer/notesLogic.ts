@@ -1,4 +1,5 @@
 import type { Note } from "../shared";
+import { locale, t } from "../i18n/index.ts";
 
 // Pure helpers for the Notas screen (no React, no Electron): titles, excerpts, ordering and filtering.
 // Nothing here changes what is stored; titles derived for old notes are only for display.
@@ -18,7 +19,7 @@ export function noteTitle(n: Pick<Note, "title" | "text">): string {
   if (n.title.trim()) return n.title.trim();
   const lines = n.text.replace(/\r\n/g, "\n").split("\n");
   const i = firstUseful(lines);
-  return i < 0 ? "Nota sin título" : stripMarks(lines[i]) || "Nota sin título";
+  return i < 0 ? t("Nota sin título") : stripMarks(lines[i]) || t("Nota sin título");
 }
 
 /** Body shown under the title: the text as written (indentation kept). With a derived title, its source line is left out. */
@@ -70,14 +71,14 @@ export const SOURCE_LABEL: Record<Note["source"], string> = { terminal: "Termina
 
 export const fmtDate = (iso: string): string => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("es-AR", { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(locale(), { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
 };
 
 /** Every word of `query` must appear in the title, text, origin, section, branch, PR, source or date (ISO or as shown). */
 export function matchesQuery(n: Note, query: string): boolean {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (terms.length === 0) return true;
-  const hay = [n.title, n.text, n.origin, n.section, n.branch, n.pr, SOURCE_LABEL[n.source], n.source, n.createdAt, fmtDate(n.createdAt)].join(" ").toLowerCase();
+  const hay = [n.title, n.text, n.origin, n.section, n.branch, n.pr, t(SOURCE_LABEL[n.source]), n.source, n.createdAt, fmtDate(n.createdAt)].join(" ").toLowerCase();
   return terms.every((t) => hay.includes(t));
 }
 

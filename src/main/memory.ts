@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { MemoryEntry, MemoryResult } from "../shared";
+import { t } from "../i18n/index.ts";
 
 // Read-only view of Claude Code's per-project memory (~/.claude/projects/<encoded-repo>/memory/*.md). Never writes.
 
@@ -21,7 +22,7 @@ function parse(raw: string): { meta: Record<string, string>; body: string } {
 
 export function readMemory(root: string): MemoryResult {
   const dir = memoryDir(root);
-  if (!existsSync(dir)) return { ok: false, error: `Este repo no tiene memoria de Claude Code (${dir}).` };
+  if (!existsSync(dir)) return { ok: false, error: t("Este repo no tiene memoria de Claude Code ({dir}).", { dir }) };
   let index = "";
   const entries: MemoryEntry[] = [];
   for (const f of readdirSync(dir)) {

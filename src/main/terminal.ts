@@ -4,6 +4,7 @@ import { basename, delimiter, join } from "node:path";
 import * as pty from "node-pty";
 import type { NpmScript, TermCreateReq, TermCreateRes, TermEvent, TermForeground } from "../shared";
 import { searchDirs } from "./env";
+import { t as tr } from "../i18n/index.ts";
 
 // Integrated terminal: real shells on pseudo-terminals (node-pty), owned by the window that created them.
 // The renderer draws them with xterm.js; this module only moves bytes and validates what the renderer asks for.
@@ -62,18 +63,18 @@ const shellEnv = (): Record<string, string> => ({
 });
 
 export function createTerminal(owner: number, req: TermCreateReq, emit: (ev: TermEvent) => void): TermCreateRes {
-  if (!req || typeof req.id !== "string" || !ID.test(req.id)) return { ok: false, error: "Id de terminal inválido." };
-  if (terms.has(req.id)) return { ok: false, error: "Ya existe una terminal con ese id." };
-  if (terms.size >= MAX_TERMINALS) return { ok: false, error: `Máximo ${MAX_TERMINALS} terminales abiertas.` };
+  if (!req || typeof req.id !== "string" || !ID.test(req.id)) return { ok: false, error: tr("Id de terminal inválido.") };
+  if (terms.has(req.id)) return { ok: false, error: tr("Ya existe una terminal con ese id.") };
+  if (terms.size >= MAX_TERMINALS) return { ok: false, error: tr("Máximo {MAX_TERMINALS} terminales abiertas.", { MAX_TERMINALS }) };
   // With no repo open the terminal starts in the home folder.
   const cwd = req && req.cwd === "" ? homedir() : req?.cwd;
   try {
-    if (typeof cwd !== "string" || !statSync(cwd).isDirectory()) return { ok: false, error: "La carpeta de trabajo no existe." };
+    if (typeof cwd !== "string" || !statSync(cwd).isDirectory()) return { ok: false, error: tr("La carpeta de trabajo no existe.") };
   } catch {
-    return { ok: false, error: "La carpeta de trabajo no existe." };
+    return { ok: false, error: tr("La carpeta de trabajo no existe.") };
   }
   // The command is typed into the user's own shell, so it must be one plain line.
-  if (req.command !== undefined && (typeof req.command !== "string" || req.command.length > 4000 || /[\r\n\0]/.test(req.command))) return { ok: false, error: "Comando inicial inválido." };
+  if (req.command !== undefined && (typeof req.command !== "string" || req.command.length > 4000 || /[\r\n\0]/.test(req.command))) return { ok: false, error: tr("Comando inicial inválido.") };
 
   const shell = defaultShell();
   let proc: pty.IPty;
@@ -86,7 +87,7 @@ export function createTerminal(owner: number, req: TermCreateReq, emit: (ev: Ter
       env: shellEnv(),
     });
   } catch (e) {
-    return { ok: false, error: `No se pudo abrir la shell: ${e instanceof Error ? e.message : String(e)}` };
+    return { ok: false, error: tr("No se pudo abrir la shell: {v}", { v: e instanceof Error ? e.message : String(e) }) };
   }
 
   const term: Term = { id: req.id, owner, proc, shell, cwd, pending: "", timer: null };

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { t } from "../i18n/index.ts";
 
 // "Buscar archivos": a Ctrl+P style finder under the branch picker. Results float over the content only while typing;
 // the chosen file opens in the right-hand pane (see FilePane), so the terminal stays visible.
@@ -56,7 +57,7 @@ function fetchIndex(root: string, branch: string | null): Promise<string[]> {
   const running = pending.get(key);
   if (running) return running;
   const p = (async () => {
-    if (typeof window.mate.repoFiles !== "function") throw new Error("Reiniciá la app para activar la búsqueda de archivos.");
+    if (typeof window.mate.repoFiles !== "function") throw new Error(t("Reiniciá la app para activar la búsqueda de archivos."));
     const r = await window.mate.repoFiles(root, branch);
     if (!r.ok) throw new Error(r.error);
     index.set(key, { files: r.files, at: Date.now() });
@@ -155,7 +156,7 @@ export function QuickOpen({ root, branch, onPick }: { root: string; branch: stri
       <input
         ref={input}
         className="search"
-        placeholder="Buscar archivos… (Ctrl+P)"
+        placeholder={t("Buscar archivos… (Ctrl+P)")}
         value={q}
         spellCheck={false}
         onFocus={() => {
@@ -184,9 +185,9 @@ export function QuickOpen({ root, branch, onPick }: { root: string; branch: stri
       />
       {open && q.trim() && (
         <div className="qo-pop" style={{ left: pos.left, top: pos.top }} onMouseDown={(e) => e.preventDefault()}>
-          {files === null && !error && <p className="muted small qo-note">Indexando archivos…</p>}
+          {files === null && !error && <p className="muted small qo-note">{t("Indexando archivos…")}</p>}
           {error && <p className="error small qo-note">{error}</p>}
-          {files !== null && !error && results.length === 0 && <p className="muted small qo-note">Sin resultados.</p>}
+          {files !== null && !error && results.length === 0 && <p className="muted small qo-note">{t("Sin resultados.")}</p>}
           <ul ref={list}>
             {results.map((f, i) => {
               const slash = f.lastIndexOf("/");

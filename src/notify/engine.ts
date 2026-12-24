@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { contentFor, type Content } from "./content";
 import { decide, effectiveMode, resolvePrefs, type StoredPrefs } from "./prefs";
 import type { NotificationEvent, NotificationKind } from "./types";
@@ -187,7 +188,7 @@ export class NotifyEngine {
       this.overflowTimer = null;
       const n = this.overflow;
       this.overflow = 0;
-      if (n > 0) this.present({ title: `${n} novedades más`, body: "Hay más avisos de los que se muestran de a uno. Están en el centro de notificaciones.", id: this.items[0]?.event.id ?? "", kind: "summary", repo: this.items[0]?.event.repo ?? "", count: n }, true, true);
+      if (n > 0) this.present({ title: t("{n} novedades más", { n }), body: t("Hay más avisos de los que se muestran de a uno. Están en el centro de notificaciones."), id: this.items[0]?.event.id ?? "", kind: "summary", repo: this.items[0]?.event.repo ?? "", count: n }, true, true);
       this.bump();
     }, 60_000);
   }
@@ -208,7 +209,7 @@ export class NotifyEngine {
    * system one even though the window is focused (the only way to try it from the settings dialog).
    */
   async test(channel: "toast" | "native"): Promise<"toast" | "native" | "unsupported" | "failed"> {
-    const d: Delivery = { title: "Notificación de prueba", body: "Contenido sintético: no corresponde a ningún trabajo real.", id: "", kind: "summary", repo: "", count: 1 };
+    const d: Delivery = { title: t("Notificación de prueba"), body: t("Contenido sintético: no corresponde a ningún trabajo real."), id: "", kind: "summary", repo: "", count: 1 };
     if (channel === "toast") { this.o.presenter.toast(d); return "toast"; }
     if (!this.o.presenter.nativeSupported()) return "unsupported";
     try { return (await Promise.resolve(this.o.presenter.native(d))) === false ? "failed" : "native"; } catch { return "failed"; }
@@ -244,9 +245,9 @@ export class NotifyEngine {
     if (live.length === 0) return;
     const count = (k: NotificationKind) => live.filter((e) => e.kind === k).length;
     const parts = [
-      count("decision") && `${count("decision")} ${count("decision") === 1 ? "decisión pendiente" : "decisiones pendientes"}`,
-      count("possible-question") && `${count("possible-question")} ${count("possible-question") === 1 ? "posible pregunta" : "posibles preguntas"}`,
-      count("error") && `${count("error")} ${count("error") === 1 ? "error" : "errores"}`,
+      count("decision") && (count("decision") === 1 ? t("1 decisión pendiente") : t("{n} decisiones pendientes", { n: count("decision") })),
+      count("possible-question") && (count("possible-question") === 1 ? t("1 posible pregunta") : t("{n} posibles preguntas", { n: count("possible-question") })),
+      count("error") && (count("error") === 1 ? t("1 error") : t("{n} errores", { n: count("error") })),
     ].filter(Boolean).join(" · ");
     this.stats.summaries++;
     const repo = live[0].repo;

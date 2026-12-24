@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { TokenBuckets, UsageReport, UsageSession } from "../shared";
 import { add, agentsTotal, cacheHit, grand, groupSum, inPeriod, sessionTotal, warnings, zero, type Period } from "./usageModel";
+import { t } from "../i18n/index.ts";
+import { useLang } from "../i18n/useLang.ts";
 
 // Token spend of the Claude Code sessions of this repo, read from the local transcripts. Tokens only: no money figures.
 
@@ -37,12 +39,12 @@ function Cells({ t }: { t: TokenBuckets }) {
 const HEAD = (first: string) => (
   <tr>
     <th>{first}</th>
-    <th className="num">Entrada</th>
-    <th className="num">Salida</th>
-    <th className="num">Cache lect.</th>
-    <th className="num">Cache escr.</th>
-    <th className="num">Total</th>
-    <th className="num" title="Parte del prompt servida desde la cache">Hit cache</th>
+    <th className="num">{t("Entrada")}</th>
+    <th className="num">{t("Salida")}</th>
+    <th className="num">{t("Cache lect.")}</th>
+    <th className="num">{t("Cache escr.")}</th>
+    <th className="num">{t("Total")}</th>
+    <th className="num" title={t("Parte del prompt servida desde la cache")}>{t("Hit cache")}</th>
   </tr>
 );
 
@@ -50,69 +52,70 @@ export function UsageView({ root }: { root: string }) {
   const [res, setRes] = useState<UsageReport | null>(null);
   const [tab, setTab] = useState<Tab>("sessions");
   const [period, setPeriod] = useState<Period>("30d");
+  const lang = useLang();
   const load = () => void window.mate.usageReport(root).then(setRes);
   useEffect(load, [root]);
 
   const sessions = useMemo<UsageSession[]>(() => (res?.ok ? res.sessions.filter((s) => inPeriod(s, period)) : []), [res, period]);
   const totals = useMemo(() => sessions.reduce((acc, s) => add(acc, sessionTotal(s)), zero()), [sessions]);
   const agentTotals = useMemo(() => sessions.reduce((acc, s) => add(acc, agentsTotal(s)), zero()), [sessions]);
-  const warns = useMemo(() => warnings(sessions), [sessions]);
+  const warns = useMemo(() => warnings(sessions), [sessions, lang]);
   const title = (id: string) => sessions.find((s) => s.id === id)?.title ?? id.slice(0, 8);
 
-  if (!res) return <div className="health-page muted">Leyendo transcripts…</div>;
+  if (!res) return <div className="health-page muted">{t("Leyendo transcripts…")}</div>;
   if (!res.ok) return <div className="health-page"><p className="notice">{res.error}</p></div>;
 
   return (
     <div className="health-page">
       <div className="usage-head">
-        <h2>Gasto de tokens</h2>
+        <h2>{t("Gasto de tokens")}</h2>
         <div className="tabs">
-          {PERIODS.map((p) => <button key={p.id} className={period === p.id ? "active" : ""} onClick={() => setPeriod(p.id)}>{p.label}</button>)}
-          <button onClick={load} title="Volver a leer los transcripts">Actualizar</button>
+          {PERIODS.map((p) => <button key={p.id} className={period === p.id ? "active" : ""} onClick={() => setPeriod(p.id)}>{t(p.label)}</button>)}
+          <button onClick={load} title={t("Volver a leer los transcripts")}>{t("Actualizar")}</button>
         </div>
       </div>
 
       <div className="usage-cards">
-        <div className="card pad"><div className="muted small">Total procesado</div><div className="usage-big">{fmt(grand(totals))}</div><div className="muted small">{sessions.length} sesiones · {totals.messages} respuestas</div></div>
-        <div className="card pad"><div className="muted small">Salida (generado)</div><div className="usage-big">{fmt(totals.output)}</div><div className="muted small">{fmt(totals.thinking)} de razonamiento incluidos</div></div>
-        <div className="card pad"><div className="muted small">Hit de cache</div><div className="usage-big">{pct(cacheHit(totals))}</div><div className="muted small">{fmt(totals.cacheRead)} leídos · {fmt(totals.cacheWrite)} escritos</div></div>
-        <div className="card pad"><div className="muted small">Subagentes</div><div className="usage-big">{pct(grand(totals) === 0 ? null : grand(agentTotals) / grand(totals))}</div><div className="muted small">{fmt(grand(agentTotals))} del total</div></div>
-        <div className="card pad"><div className="muted small">Promedio por sesión</div><div className="usage-big">{fmt(sessions.length ? grand(totals) / sessions.length : 0)}</div><div className="muted small">{fmt(sessions.length ? totals.output / sessions.length : 0)} de salida</div></div>
+        <div className="card pad"><div className="muted small">{t("Total procesado")}</div><div className="usage-big">{fmt(grand(totals))}</div><div className="muted small">{t("{sessions} sesiones · {responses} respuestas", { sessions: sessions.length, responses: totals.messages })}</div></div>
+        <div className="card pad"><div className="muted small">{t("Salida (generado)")}</div><div className="usage-big">{fmt(totals.output)}</div><div className="muted small">{t("{n} de razonamiento incluidos", { n: fmt(totals.thinking) })}</div></div>
+        <div className="card pad"><div className="muted small">{t("Hit de cache")}</div><div className="usage-big">{pct(cacheHit(totals))}</div><div className="muted small">{t("{read} leídos · {written} escritos", { read: fmt(totals.cacheRead), written: fmt(totals.cacheWrite) })}</div></div>
+        <div className="card pad"><div className="muted small">{t("Subagentes")}</div><div className="usage-big">{pct(grand(totals) === 0 ? null : grand(agentTotals) / grand(totals))}</div><div className="muted small">{t("{n} del total", { n: fmt(grand(agentTotals)) })}</div></div>
+        <div className="card pad"><div className="muted small">{t("Promedio por sesión")}</div><div className="usage-big">{fmt(sessions.length ? grand(totals) / sessions.length : 0)}</div><div className="muted small">{t("{n} de salida", { n: fmt(sessions.length ? totals.output / sessions.length : 0) })}</div></div>
       </div>
 
       {warns.length > 0 && (
         <div className="card pad usage-warn">
-          <b>Para revisar ({warns.length})</b>
+          <b>{t("Para revisar ({n})", { n: warns.length })}</b>
           <ul className="plain">{warns.slice(0, 8).map((w, i) => <li key={i}><span className="mono">{title(w.sessionId)}</span> — {w.text}</li>)}</ul>
         </div>
       )}
 
       <div className="tabs">
-        {TABS.map((t) => <button key={t.id} className={tab === t.id ? "active" : ""} onClick={() => setTab(t.id)}>{t.label}</button>)}
+        {TABS.map((x) => <button key={x.id} className={tab === x.id ? "active" : ""} onClick={() => setTab(x.id)}>{t(x.label)}</button>)}
       </div>
 
       <table>
-        <thead>{HEAD(tab === "sessions" ? "Sesión" : tab === "agents" ? "Tipo de agente" : tab === "models" ? "Modelo" : tab === "days" ? "Día (UTC)" : "Rama")}</thead>
+        <thead>{HEAD(tab === "sessions" ? t("Sesión") : tab === "agents" ? t("Tipo de agente") : tab === "models" ? t("Modelo") : tab === "days" ? t("Día (UTC)") : t("Rama"))}</thead>
         <tbody>
           {tab === "sessions" && sessions.slice().sort((a, b) => grand(sessionTotal(b)) - grand(sessionTotal(a))).slice(0, 100).map((s) => (
             <tr key={s.id}>
-              <td title={s.id}>{s.title}<div className="muted small">{s.endedAt.slice(0, 10)} · {s.branches.join(", ") || "sin rama"}{s.agents.length ? ` · ${s.agents.length} agentes` : ""}{s.compactions ? ` · ${s.compactions} compact.` : ""}</div></td>
+              <td title={s.id}>{s.title}<div className="muted small">{s.endedAt.slice(0, 10)} · {s.branches.join(", ") || t("sin rama")}{s.agents.length ? ` · ${t("{n} agentes", { n: s.agents.length })}` : ""}{s.compactions ? ` · ${t("{n} compact.", { n: s.compactions })}` : ""}</div></td>
               <Cells t={sessionTotal(s)} />
             </tr>
           ))}
           {tab === "agents" && groupSum(sessions.flatMap((s) => s.agents), (a) => [a.type], (a) => a.tokens).map((g) => (
-            <tr key={g.key}><td>{g.key}<div className="muted small">{g.n} invocaciones · {fmt(grand(g.tokens) / Math.max(1, g.n))} por invocación</div></td><Cells t={g.tokens} /></tr>
+            <tr key={g.key}><td>{g.key}<div className="muted small">{t("{n} invocaciones · {avg} por invocación", { n: g.n, avg: fmt(grand(g.tokens) / Math.max(1, g.n)) })}</div></td><Cells t={g.tokens} /></tr>
           ))}
           {tab === "models" && modelRows(sessions)}
           {tab === "days" && dayRows(sessions)}
           {tab === "branches" && groupSum(sessions, (s) => (s.branches.length ? s.branches : ["sin rama"]), sessionTotal).map((g) => (
-            <tr key={g.key}><td>{g.key}<div className="muted small">{g.n} sesiones</div></td><Cells t={g.tokens} /></tr>
+            <tr key={g.key}><td>{g.key === "sin rama" ? t("sin rama") : g.key}<div className="muted small">{t("{n} sesiones", { n: g.n })}</div></td><Cells t={g.tokens} /></tr>
           ))}
         </tbody>
       </table>
       <p className="muted small">
-        Se cuenta una vez por respuesta de la API (el transcript repite el uso en cada bloque). “Total” suma entrada, salida y cache; el razonamiento ya está dentro de la salida.
-        Modelos y Días cuentan solo la conversación principal (los subagentes están en Agentes). Por ramas, una sesión que pasó por varias cuenta entera en cada una. La atribución a spec, ciclo o tarea no se calcula todavía.
+        {t("Se cuenta una vez por respuesta de la API (el transcript repite el uso en cada bloque). “Total” suma entrada, salida y cache; el razonamiento ya está dentro de la salida.")}{" "}
+        {t("Modelos y Días cuentan solo la conversación principal (los subagentes están en Agentes). Por ramas, una sesión que pasó por varias cuenta entera en cada una. La atribución a spec, ciclo o tarea no se calcula todavía.")}
       </p>
     </div>
   );

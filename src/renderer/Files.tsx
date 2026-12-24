@@ -3,6 +3,7 @@ import type { FileGroup, RepoFilesResult } from "../shared";
 import { EditorArea } from "./Editor";
 import { iconOf } from "./fileIcons";
 import { useEditorTabs } from "./Tabs";
+import { t } from "../i18n/index.ts";
 
 interface Node { name: string; path: string; children: Map<string, Node>; file: boolean }
 
@@ -159,7 +160,7 @@ export function Explorer({ groups, selected, onSelect, onPin, query, strips = ST
           </div>
         );
       })}
-      {rows.length === 0 && <p className="muted small vpad">Sin resultados.</p>}
+      {rows.length === 0 && <p className="muted small vpad">{t("Sin resultados.")}</p>}
     </div>
   );
 }
@@ -174,18 +175,18 @@ export function FilesView({ root, branch }: { root: string; branch: string | nul
   }, [root, branch]);
 
   const groups = useMemo<FileGroup[]>(() => (res?.ok ? [{ id: "all", label: root.split("/").slice(-1)[0] || "repo", files: res.files }] : []), [res, root]);
-  if (!res) return <p className="muted pad-page">Cargando…</p>;
+  if (!res) return <p className="muted pad-page">{t("Cargando…")}</p>;
   if (!res.ok) return <p className="error pad-page">{res.error}</p>;
   return (
     <div className="sdd">
       <div className="files-side">
         <div className="vpad">
-          <input className="search" placeholder="Filtrar archivos…" value={q} onChange={(e) => setQ(e.target.value)} />
-          <p className="muted small">{res.files.length} archivos{res.truncated ? " (lista recortada)" : ""}{branch ? " (leídos del branch)" : ""}</p>
+          <input className="search" placeholder={t("Filtrar archivos…")} value={q} onChange={(e) => setQ(e.target.value)} />
+          <p className="muted small">{t("{n} archivos", { n: res.files.length })}{res.truncated ? ` ${t("(lista recortada)")}` : ""}{branch ? ` ${t("(leídos del branch)")}` : ""}</p>
         </div>
         <Explorer groups={groups} selected={tabs.active} onSelect={(p) => tabs.open(p)} onPin={(p) => tabs.open(p, { pin: true })} query={q.trim().toLowerCase()} />
       </div>
-      <EditorArea tabs={tabs} root={root} branch={branch} empty={<p className="muted">Elegí un archivo para verlo. Un clic lo abre en una pestaña de vista previa; doble clic la fija.</p>} />
+      <EditorArea tabs={tabs} root={root} branch={branch} empty={<p className="muted">{t("Elegí un archivo para verlo. Un clic lo abre en una pestaña de vista previa; doble clic la fija.")}</p>} />
     </div>
   );
 }

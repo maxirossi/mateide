@@ -506,7 +506,7 @@ export interface DbSnapshot {
   schemaVersion: number;
   id: string;
   /** What this schema is: reconstructed from repo files, never the verified structure of a live database. */
-  origin: "Esquema reconstruido desde el repositorio";
+  origin: string;
   repoId: string;
   worktreeId: string;
   branch: string | null;

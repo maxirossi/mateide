@@ -1,3 +1,4 @@
+import { t as tr } from "../../i18n/index.ts";
 // A restricted SQL DDL reader: tokenises a migration and turns each statement into a structural operation, a "data" marker,
 // an unsupported-object marker or a blocker. It never executes anything: the SQL is only read as text. Regex is not used to
 // understand statements, only (in `doBlock`) to find candidate table names inside procedural blocks, which stay uncertain.
@@ -310,13 +311,13 @@ function readCreateIndex(c: Cur, unique: boolean): Op {
   const ifNotExists = c.seq("IF", "NOT", "EXISTS");
   let name: Name | null = null;
   if (c.up() !== "ON") name = readName(c);
-  if (!c.accept("ON")) return { op: "blocker", message: "CREATE INDEX con una forma no soportada", tables: [] };
+  if (!c.accept("ON")) return { op: "blocker", message: tr("CREATE INDEX con una forma no soportada"), tables: [] };
   c.accept("ONLY");
   const table = readName(c);
-  if (!table) return { op: "blocker", message: "CREATE INDEX sin tabla reconocible", tables: [] };
+  if (!table) return { op: "blocker", message: tr("CREATE INDEX sin tabla reconocible"), tables: [] };
   let method: string | undefined;
   if (c.accept("USING")) method = c.next()?.v.toLowerCase();
-  if (!c.isP("(")) return { op: "blocker", message: "CREATE INDEX sin lista de columnas reconocible", tables: [table] };
+  if (!c.isP("(")) return { op: "blocker", message: tr("CREATE INDEX sin lista de columnas reconocible"), tables: [table] };
   c.i++;
   const parts = readIndexParts(balanced(c));
   const idx: IdxDef = { name, table, parts, unique, method, include: [], ifNotExists };
@@ -336,7 +337,7 @@ const OBJECT_KINDS = ["VIEW", "MATERIALIZED VIEW", "FUNCTION", "PROCEDURE", "TRI
 const DDL_IN_BLOCK = /\b(CREATE\s+(UNIQUE\s+)?(TABLE|INDEX)|ALTER\s+TABLE|DROP\s+(TABLE|INDEX|COLUMN|CONSTRAINT)|ADD\s+(COLUMN|CONSTRAINT)|RENAME\s+(TO|COLUMN)|EXECUTE)\b/i;
 
 function doBlock(body: string): Op[] {
-  if (!DDL_IN_BLOCK.test(body)) return [{ op: "data", what: "bloque procedural sin DDL" }];
+  if (!DDL_IN_BLOCK.test(body)) return [{ op: "data", what: tr("bloque procedural sin DDL") }];
   const names: Name[] = [];
   const re = /\b(?:ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|ON|REFERENCES)\s+(?:ONLY\s+|IF\s+(?:NOT\s+)?EXISTS\s+)*("?[A-Za-z_][\w$]*"?(?:\."?[A-Za-z_][\w$]*"?)?)/gi;
   let m: RegExpExecArray | null;
@@ -345,7 +346,7 @@ function doBlock(body: string): Op[] {
     names.push({ schema: parts.length > 1 ? parts[0] : null, name: parts[parts.length - 1], quoted: m[1].includes('"'), schemaQuoted: false });
   }
   const dynamic = /\bEXECUTE\b/i.test(body);
-  return [{ op: "blocker", message: `bloque procedural (DO/BEGIN) con DDL condicional${dynamic ? " o dinámico (EXECUTE)" : ""}: su efecto depende del estado de la base`, tables: dynamic ? [] : names }];
+  return [{ op: "blocker", message: tr("bloque procedural (DO/BEGIN) con DDL condicional{v}: su efecto depende del estado de la base", { v: dynamic ? tr(" o dinámico (EXECUTE)") : "" }), tables: dynamic ? [] : names }];
 }
 
 /** Parses one statement. Never throws: anything not understood becomes a blocker or an uncertain table. */
@@ -353,7 +354,7 @@ export function parseStatement(s: Stmt): Op[] {
   const c = new Cur(s.toks);
   const w = c.up();
   const line = s.startLine;
-  if (!w) return [{ op: "ignored", why: "vacío" }];
+  if (!w) return [{ op: "ignored", why: tr("vacío") }];
   if (w === "DO") { const body = s.toks.find((t) => t.k === "str"); return doBlock(body ? body.v : s.toks.map((t) => t.v).join(" ")); }
   if (DATA_KW.has(w) && !(w === "WITH" && /\b(CREATE|ALTER|DROP)\b/i.test(s.toks.slice(0, 12).map((t) => t.v).join(" ")))) return [{ op: "data", what: w.toLowerCase() }];
   if (IGNORED_KW.has(w)) return [{ op: "ignored", why: w.toLowerCase() }];
@@ -373,9 +374,9 @@ export function parseStatement(s: Stmt): Op[] {
       c.i++;
       const ifNot = c.seq("IF", "NOT", "EXISTS");
       const table = readName(c);
-      if (!table) return [{ op: "blocker", message: "CREATE TABLE sin nombre reconocible", tables: [] }];
-      if (isTemp) return [{ op: "object", kind: "tabla temporal", name: table.name }];
-      if (!c.isP("(")) return [{ op: "createTable", table, ifNotExists: ifNot, cols: [], cons: [], indexes: [], unknownBody: `CREATE TABLE ${c.up()} …: la estructura no se declara en la sentencia (AS/LIKE/PARTITION OF)` }];
+      if (!table) return [{ op: "blocker", message: tr("CREATE TABLE sin nombre reconocible"), tables: [] }];
+      if (isTemp) return [{ op: "object", kind: tr("tabla temporal"), name: table.name }];
+      if (!c.isP("(")) return [{ op: "createTable", table, ifNotExists: ifNot, cols: [], cons: [], indexes: [], unknownBody: tr("CREATE TABLE {v} …: la estructura no se declara en la sentencia (AS/LIKE/PARTITION OF)", { v: c.up() }) }];
       c.i++;
       const body = balanced(c);
       const cols: ColDef[] = []; const cons: ConDef[] = []; const indexes: IdxDef[] = [];
@@ -391,16 +392,16 @@ export function parseStatement(s: Stmt): Op[] {
           if (e.isP("(")) { e.i++; indexes.push({ name: nm ? { schema: null, name: nm.v, quoted: nm.q, schemaQuoted: false } : null, table, parts: readIndexParts(balanced(e)), unique: false, method: kind === "KEY" || kind === "INDEX" ? undefined : kind.toLowerCase(), include: [], ifNotExists: false }); }
           continue;
         }
-        if (first === "LIKE") { unknown = "columnas heredadas con LIKE"; continue; }
-        if (first === "EXCLUDE" || first === "PERIOD") { unknown = unknown ?? `elemento ${first} no soportado`; continue; }
+        if (first === "LIKE") { unknown = tr("columnas heredadas con LIKE"); continue; }
+        if (first === "EXCLUDE" || first === "PERIOD") { unknown = unknown ?? tr("elemento {first} no soportado", { first }); continue; }
         if (["CONSTRAINT", "PRIMARY", "UNIQUE", "FOREIGN", "CHECK"].includes(first)) {
           const r = readTableConstraint(e, el[0].line);
-          if (r === "unknown" || r === null) unknown = unknown ?? `restricción de tabla no soportada (línea ${el[0].line})`;
+          if (r === "unknown" || r === null) unknown = unknown ?? tr("restricción de tabla no soportada (línea {line})", { line: el[0].line });
           else cons.push(r);
           continue;
         }
         const nm = identName(e);
-        if (!nm) { unknown = unknown ?? `elemento no reconocido (línea ${el[0].line})`; continue; }
+        if (!nm) { unknown = unknown ?? tr("elemento no reconocido (línea {line})", { line: el[0].line }); continue; }
         cols.push(readColumn(e, nm, el[0].line));
       }
       void orReplace;
@@ -412,9 +413,9 @@ export function parseStatement(s: Stmt): Op[] {
     const kind = OBJECT_KINDS.find((k) => two.startsWith(k)) ?? OBJECT_KINDS.find((k) => c.up() === k);
     if (kind) {
       c.i += kind.split(" ").length; c.seq("IF", "NOT", "EXISTS");
-      return [{ op: "object", kind: kind.toLowerCase(), name: readName(c)?.name ?? "(sin nombre)" }];
+      return [{ op: "object", kind: kind.toLowerCase(), name: readName(c)?.name ?? tr("(sin nombre)") }];
     }
-    return [{ op: "blocker", message: `CREATE ${c.up()} no reconocido`, tables: [] }];
+    return [{ op: "blocker", message: tr("CREATE {v} no reconocido", { v: c.up() }), tables: [] }];
   }
   if (w === "DROP") {
     c.i++;
@@ -437,39 +438,39 @@ export function parseStatement(s: Stmt): Op[] {
     }
     const two = `${c.up()} ${c.up(1)}`;
     const kind = OBJECT_KINDS.find((k) => two.startsWith(k)) ?? OBJECT_KINDS.find((k) => c.up() === k);
-    if (kind) { c.i += kind.split(" ").length; c.seq("IF", "EXISTS"); const n = readName(c); return [{ op: "object", kind: `${kind.toLowerCase()} (DROP)`, name: n?.name ?? "(sin nombre)" }]; }
-    return [{ op: "blocker", message: `DROP ${c.up()} no reconocido`, tables: [] }];
+    if (kind) { c.i += kind.split(" ").length; c.seq("IF", "EXISTS"); const n = readName(c); return [{ op: "object", kind: `${kind.toLowerCase()} (DROP)`, name: n?.name ?? tr("(sin nombre)") }]; }
+    return [{ op: "blocker", message: tr("DROP {v} no reconocido", { v: c.up() }), tables: [] }];
   }
   if (w === "RENAME" && c.up(1) === "TABLE") {
     c.i += 2; const ops: Op[] = [];
     for (;;) { const a = readName(c); if (!a || !c.accept("TO")) break; const b = readName(c); if (!b) break; ops.push({ op: "renameTable", from: a, to: b.name }); if (c.isP(",")) { c.i++; continue; } break; }
-    return ops.length ? ops : [{ op: "blocker", message: "RENAME TABLE no reconocido", tables: [] }];
+    return ops.length ? ops : [{ op: "blocker", message: tr("RENAME TABLE no reconocido"), tables: [] }];
   }
   if (w === "ALTER") {
     c.i++;
     if (c.up() === "INDEX") {
       c.i++; c.seq("IF", "EXISTS"); const a = readName(c);
       if (a && c.accept("RENAME") && c.accept("TO")) { const b = readName(c); if (b) return [{ op: "renameIndex", from: a, to: b.name }]; }
-      return [{ op: "object", kind: "índice (ALTER no estructural)", name: a?.name ?? "(sin nombre)" }];
+      return [{ op: "object", kind: tr("índice (ALTER no estructural)"), name: a?.name ?? tr("(sin nombre)") }];
     }
     if (c.up() !== "TABLE") {
       const two = `${c.up()} ${c.up(1)}`;
       const kind = OBJECT_KINDS.find((k) => two.startsWith(k)) ?? OBJECT_KINDS.find((k) => c.up() === k);
-      if (kind) { c.i += kind.split(" ").length; return [{ op: "object", kind: `${kind.toLowerCase()} (ALTER)`, name: readName(c)?.name ?? "(sin nombre)" }]; }
-      return [{ op: "blocker", message: `ALTER ${c.up()} no reconocido`, tables: [] }];
+      if (kind) { c.i += kind.split(" ").length; return [{ op: "object", kind: `${kind.toLowerCase()} (ALTER)`, name: readName(c)?.name ?? tr("(sin nombre)") }]; }
+      return [{ op: "blocker", message: tr("ALTER {v} no reconocido", { v: c.up() }), tables: [] }];
     }
     c.i++;
     const tIfExists = c.seq("IF", "EXISTS");
     c.accept("ONLY");
     const table = readName(c);
-    if (!table) return [{ op: "blocker", message: "ALTER TABLE sin nombre reconocible", tables: [] }];
+    if (!table) return [{ op: "blocker", message: tr("ALTER TABLE sin nombre reconocible"), tables: [] }];
     c.accept("*");
     const rest = s.toks.slice(c.i);
     const ops: Op[] = [];
     for (const act of splitTop(rest)) ops.push(...parseAlterAction(new Cur(act), table, tIfExists, line));
-    return ops.length ? ops : [{ op: "tableUncertain", table, reason: "ALTER TABLE sin acciones reconocibles" }];
+    return ops.length ? ops : [{ op: "tableUncertain", table, reason: tr("ALTER TABLE sin acciones reconocibles") }];
   }
-  return [{ op: "blocker", message: `sentencia ${w} no reconocida`, tables: [] }];
+  return [{ op: "blocker", message: tr("sentencia {w} no reconocida", { w }), tables: [] }];
 }
 
 function commentOp(s: Stmt): Op {
@@ -479,14 +480,14 @@ function commentOp(s: Stmt): Op {
   while (!c.eof && c.up() !== "IS") { const t = identName(c); if (t) n.push(t); if (c.isP(".")) c.i++; else break; }
   c.accept("IS");
   const t = c.peek();
-  if (n.length < 2) return { op: "ignored", why: "comment on column sin tabla" };
+  if (n.length < 2) return { op: "ignored", why: tr("comment on column sin tabla") };
   const column = n[n.length - 1].v; const tbl = n[n.length - 2].v; const sch = n.length >= 3 ? n[n.length - 3].v : null;
   return { op: "comment", table: { schema: sch, name: tbl, quoted: false, schemaQuoted: false }, column, text: t?.k === "str" ? t.v : null };
 }
 
 function parseAlterAction(c: Cur, table: Name, tIfExists: boolean, line: number): Op[] {
   const w = c.up();
-  const unsupported = (): Op[] => [{ op: "tableUncertain", table, reason: `acción ALTER TABLE no soportada: ${c.t.slice(0, 4).map((t) => t.v).join(" ")}` }];
+  const unsupported = (): Op[] => [{ op: "tableUncertain", table, reason: tr("acción ALTER TABLE no soportada: {v}", { v: c.t.slice(0, 4).map((t) => t.v).join(" ") }) }];
   if (w === "ADD") {
     c.i++;
     const k = c.up();
@@ -539,7 +540,7 @@ function parseAlterAction(c: Cur, table: Name, tIfExists: boolean, line: number)
       while (!c.eof && c.up() !== "USING" && c.up() !== "COLLATE") { if (c.isP("(")) { e.push(c.next(), ...balancedKeep(c)); continue; } e.push(c.next()); }
       return [{ op: "alterColumn", table, column: nm.v, type: text(e) }];
     }
-    if (c.up() === "SET" && (c.up(1) === "STATISTICS" || c.up(1) === "STORAGE" || c.up(1) === "COMPRESSION")) return [{ op: "ignored", why: "opción física de columna" }];
+    if (c.up() === "SET" && (c.up(1) === "STATISTICS" || c.up(1) === "STORAGE" || c.up(1) === "COMPRESSION")) return [{ op: "ignored", why: tr("opción física de columna") }];
     return unsupported();
   }
   if (w === "MODIFY" || w === "CHANGE") {
@@ -552,7 +553,7 @@ function parseAlterAction(c: Cur, table: Name, tIfExists: boolean, line: number)
   }
   if (["VALIDATE", "ENABLE", "DISABLE", "OWNER", "FORCE", "NO", "CLUSTER", "SET", "REPLICA", "ENGINE", "AUTO_INCREMENT", "COMMENT", "CONVERT", "DEFAULT", "ROW_FORMAT"].includes(w)) {
     if (w === "SET" && (c.up(1) === "SCHEMA" || c.up(1) === "TABLESPACE")) return unsupported();
-    return [{ op: "ignored", why: `ALTER TABLE ${w.toLowerCase()} (sin efecto en columnas, claves ni índices)` }];
+    return [{ op: "ignored", why: tr("ALTER TABLE {v} (sin efecto en columnas, claves ni índices)", { v: w.toLowerCase() }) }];
   }
   return unsupported();
 }

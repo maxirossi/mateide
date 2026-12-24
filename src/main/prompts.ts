@@ -3,6 +3,7 @@ import { basename, join, sep } from "node:path";
 import type { PromptEntry, PromptHistory, PromptSource, PromptTurn } from "../shared";
 import { redact } from "../decisions/redact";
 import { clip, projectDir, readLines, textOf } from "./transcript";
+import { t as tr } from "../i18n/index.ts";
 
 // The prompts a person typed into Claude Code, newest first, with what each one led to. Read from the local transcripts (read-only, no
 // network, nothing stored): Claude Code marks them (`origin.kind === "human"` and `promptSource`); transcripts from before that marker
@@ -197,7 +198,7 @@ export function promptHistory(root: string, worktrees: { path: string }[], limit
       }
     }
   }
-  if (files.length === 0) return { ok: false, error: `No hay transcripts de Claude Code para ${root}` };
+  if (files.length === 0) return { ok: false, error: tr("No hay transcripts de Claude Code para {root}", { root }) };
   files.sort((a, b) => b.mtime - a.mtime);
 
   const all: PromptEntry[] = [];

@@ -1,4 +1,5 @@
 import type { DiagramSnapshot, GraphEdge, GraphNode } from "../../shared";
+import { t as tr } from "../../i18n/index.ts";
 
 // Portable renderings of the validated graph. The structured snapshot is the source of truth; these are derived and deterministic
 // (same snapshot + options → same bytes). Nothing here contains absolute paths or secret values: paths are repo-relative.
@@ -19,7 +20,7 @@ export function toJson(s: DiagramSnapshot, includeInferred: boolean): string {
   const f = filterSnapshot(s, includeInferred);
   const out = {
     format: "mateide-diagram",
-    note: "Los elementos con assertion=inferred son pistas, no pruebas; assertion=declared viene de manifiestos/configuración/docs; assertion=static fue comprobado por un extractor (ver evidence.ruleId).",
+    note: tr("Los elementos con assertion=inferred son pistas, no pruebas; assertion=declared viene de manifiestos/configuración/docs; assertion=static fue comprobado por un extractor (ver evidence.ruleId)."),
     exportedFrom: { branch: f.branch, headCommit: f.headCommit, dirty: f.dirty, createdAt: f.createdAt },
     schemaVersion: f.schemaVersion,
     title: f.title,
@@ -50,12 +51,12 @@ export function toMermaid(s: DiagramSnapshot, includeInferred: boolean): string 
   const f = filterSnapshot(s, includeInferred);
   const idx = new Map(f.nodes.map((n, i) => [n.id, `n${i}`]));
   const lines: string[] = [];
-  lines.push(`%% MateIDE · ${mermaidText(f.title || f.view)} · vista ${f.view} · alcance ${mermaidText(f.scope.length ? f.scope.join(", ") : ".")}`);
-  lines.push(`%% Generado ${f.createdAt}${f.branch ? ` · rama ${mermaidText(f.branch)}` : ""}. Trazo discontinuo = inferido (pista, no prueba).`);
+  lines.push(tr("%% MateIDE · {v} · vista {view} · alcance {v2}", { v: mermaidText(f.title || f.view), view: f.view, v2: mermaidText(f.scope.length ? f.scope.join(", ") : ".") }));
+  lines.push(tr("%% Generado {createdAt}{v}. Trazo discontinuo = inferido (pista, no prueba).", { createdAt: f.createdAt, v: f.branch ? tr(" · rama {v}", { v: mermaidText(f.branch) }) : "" }));
   lines.push("flowchart LR");
   const kids = new Map<string, GraphNode[]>();
   for (const n of f.nodes) if (n.parentId && idx.has(n.parentId)) (kids.get(n.parentId) ?? kids.set(n.parentId, []).get(n.parentId)!).push(n);
-  const tag = (n: GraphNode) => (n.assertion === "static" ? "" : ` (${ASSERT_ES[n.assertion]})`);
+  const tag = (n: GraphNode) => (n.assertion === "static" ? "" : ` (${tr(ASSERT_ES[n.assertion])})`);
   const decl = (n: GraphNode, ind: string) => {
     const id = idx.get(n.id)!;
     if (kids.has(n.id)) {
@@ -71,7 +72,7 @@ export function toMermaid(s: DiagramSnapshot, includeInferred: boolean): string 
     const a = idx.get(e.source);
     const b = idx.get(e.target);
     if (!a || !b) return;
-    const lbl = `${e.label}${e.assertion === "static" ? "" : ` (${ASSERT_ES[e.assertion]})`}`;
+    const lbl = `${e.label}${e.assertion === "static" ? "" : ` (${tr(ASSERT_ES[e.assertion])})`}`;
     lines.push(`  ${a} ${e.assertion === "inferred" ? "-.->" : "-->"}|"${mermaidText(lbl)}"| ${b}`);
     if (e.assertion === "inferred") dashed.push(i);
     else if (e.assertion === "declared") declared.push(i);
@@ -95,11 +96,11 @@ export function mermaidProblems(text: string): string[] {
     const t = l.trim();
     if (/^subgraph\b/.test(t)) depth++;
     else if (t === "end") depth--;
-    if (/[<>]/.test(t.replace(/-->|-\.->/g, ""))) errs.push(`marcado sin escapar: ${t.slice(0, 60)}`);
-    if (/\b(click|href|callback)\b/i.test(t.replace(/"[^"]*"/g, ""))) errs.push(`interacción no permitida: ${t.slice(0, 60)}`);
-    if ((t.match(/"/g) ?? []).length % 2) errs.push(`comillas sin cerrar: ${t.slice(0, 60)}`);
+    if (/[<>]/.test(t.replace(/-->|-\.->/g, ""))) errs.push(tr("marcado sin escapar: {v}", { v: t.slice(0, 60) }));
+    if (/\b(click|href|callback)\b/i.test(t.replace(/"[^"]*"/g, ""))) errs.push(tr("interacción no permitida: {v}", { v: t.slice(0, 60) }));
+    if ((t.match(/"/g) ?? []).length % 2) errs.push(tr("comillas sin cerrar: {v}", { v: t.slice(0, 60) }));
   }
-  if (depth !== 0) errs.push("subgraph sin cerrar");
-  if (!/^flowchart /m.test(text)) errs.push("falta la cabecera flowchart");
+  if (depth !== 0) errs.push(tr("subgraph sin cerrar"));
+  if (!/^flowchart /m.test(text)) errs.push(tr("falta la cabecera flowchart"));
   return errs;
 }

@@ -3,11 +3,14 @@ import type { BranchRef, WsCreatePreview } from "../shared";
 import { ConfirmDialog, Dialog } from "./Dialog";
 import { pushToast } from "./Toasts";
 import { AppSelect } from "./AppSelect";
+import { t } from "../i18n/index.ts";
+import { useLang } from "../i18n/useLang.ts";
 
 // Create a worktree: choose base, new branch and destination; the exact git command is shown and needs a confirmation.
 // A failure keeps every field so the person can fix it and try again.
 
 export function CreateWorkspaceDialog({ root, repoRoot, onClose, onDone }: { root: string; repoRoot: string; onClose: () => void; onDone: (id: string) => void }) {
+  useLang();
   const [branches, setBranches] = useState<BranchRef[]>([]);
   const [base, setBase] = useState("");
   const [branch, setBranch] = useState("");
@@ -62,21 +65,21 @@ export function CreateWorkspaceDialog({ root, repoRoot, onClose, onDone }: { roo
   };
 
   return (
-    <Dialog title="Crear workspace" onClose={onClose}>
+    <Dialog title={t("Crear workspace")} onClose={onClose}>
       <div className="ws-form">
-        <label>Base<AppSelect searchable searchPlaceholder="Buscar rama…" value={base} onChange={(v) => setBase(v)}>{branches.map((b) => <option key={b.ref} value={b.ref}>{b.name}{b.remote ? " (remoto)" : ""}</option>)}</AppSelect></label>
-        <label>Rama nueva<input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="feature/mi-trabajo" spellCheck={false} /></label>
-        <label>Carpeta destino
+        <label>Base<AppSelect searchable searchPlaceholder={t("Buscar rama…")} value={base} onChange={(v) => setBase(v)}>{branches.map((b) => <option key={b.ref} value={b.ref}>{b.name}{b.remote ? ` ${t("(remoto)")}` : ""}</option>)}</AppSelect></label>
+        <label>{t("Rama nueva")}<input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder={t("feature/mi-trabajo")} spellCheck={false} /></label>
+        <label>{t("Carpeta destino")}
           <span className="ws-row">
             <input value={dest} onChange={(e) => { setDest(e.target.value); setDestTouched(true); }} spellCheck={false} />
-            <button type="button" onClick={() => void window.mate.pickFolder().then((p) => { if (p) { setDest(`${p}${p.includes("\\") ? "\\" : "/"}${branch.trim().replace(/[^A-Za-z0-9._-]+/g, "_") || "worktree"}`); setDestTouched(true); } })}>Elegir…</button>
+            <button type="button" onClick={() => void window.mate.pickFolder().then((p) => { if (p) { setDest(`${p}${p.includes("\\") ? "\\" : "/"}${branch.trim().replace(/[^A-Za-z0-9._-]+/g, "_") || "worktree"}`); setDestTouched(true); } })}>{t("Elegir…")}</button>
           </span>
         </label>
-        <label>Nombre del workspace (opcional)<input value={name} onChange={(e) => setName(e.target.value)} placeholder={branch || "se usa la rama"} /></label>
+        <label>{t("Nombre del workspace (opcional)")}<input value={name} onChange={(e) => setName(e.target.value)} placeholder={branch || t("se usa la rama")} /></label>
       </div>
       {preview && (
         <div className="ws-preview">
-          <p className="small muted">Se ejecutaría exactamente:</p>
+          <p className="small muted">{t("Se ejecutaría exactamente:")}</p>
           <pre className="ws-changes">{preview.command}</pre>
           {preview.problems.map((p) => <p key={p} className="error small">✕ {p}</p>)}
           {preview.notes.map((p) => <p key={p} className="muted small">{p}</p>)}
@@ -84,12 +87,12 @@ export function CreateWorkspaceDialog({ root, repoRoot, onClose, onDone }: { roo
       )}
       {result && <p className={`small ${result.tone === "error" ? "error" : "notice"}`}>{result.text}</p>}
       <div className="dialog-actions">
-        <button onClick={onClose}>Cancelar</button>
-        <button className="primary" disabled={!preview?.ok || busy} onClick={() => setConfirm(true)}>Crear worktree…</button>
+        <button onClick={onClose}>{t("Cancelar")}</button>
+        <button className="primary" disabled={!preview?.ok || busy} onClick={() => setConfirm(true)}>{t("Crear worktree…")}</button>
       </div>
       {confirm && preview && (
-        <ConfirmDialog title="Crear worktree" confirmLabel="Crear" busyLabel="Creando…" busy={busy} onCancel={() => setConfirm(false)} onConfirm={() => void run()}>
-          <p>Esto crea una carpeta nueva con una rama nueva. No cambia tu árbol actual.</p>
+        <ConfirmDialog title={t("Crear worktree")} confirmLabel={t("Crear")} busyLabel={t("Creando…")} busy={busy} onCancel={() => setConfirm(false)} onConfirm={() => void run()}>
+          <p>{t("Esto crea una carpeta nueva con una rama nueva. No cambia tu árbol actual.")}</p>
           <pre className="ws-changes">{preview.command}</pre>
         </ConfirmDialog>
       )}

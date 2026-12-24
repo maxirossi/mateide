@@ -10,6 +10,7 @@ import { getState as getDecisionState } from "./decisionStore";
 import { getStored, subscribePrefs } from "./notifyStore";
 import { pushToast } from "./Toasts";
 import type { ObservedState } from "./useObserved";
+import { t } from "../i18n/index.ts";
 
 // Glue between the app and the notification core. It lives in the App (not in any screen), so notifications keep working whatever
 // section is showing and while the window is minimized. It adds NO observation of its own: it compares the observed sessions
@@ -53,7 +54,7 @@ export function useNotifications(args: { root: string | null; ref: string | null
       nativeSupported: () => native.current.supported,
       toast: (d: Delivery) => pushToast({
         title: d.title, body: d.body, tone: d.kind === "error" ? "warn" : "info",
-        actions: d.kind === "summary" && !d.id ? [] : [{ label: "Ir", run: () => { const it = engine.list().find((i) => i.event.id === d.id); if (it) openRef.current(it.event); } }],
+        actions: d.kind === "summary" && !d.id ? [] : [{ label: t("Ir"), run: () => { const it = engine.list().find((i) => i.event.id === d.id); if (it) openRef.current(it.event); } }],
       }),
       native: (d: Delivery) => window.mate.notifyNative({ id: d.id, title: d.title, body: d.body, key: nativeKey(d) }),
     },
@@ -65,10 +66,10 @@ export function useNotifications(args: { root: string | null; ref: string | null
     const nav = navigationFor(e, { root: l.root, sessions: l.sessions });
     if (nav.ok) return l.onNavigate(nav.target);
     if (nav.reason === "other-project") {
-      pushToast({ title: "Otro proyecto", body: nav.message, tone: "info", actions: [{ label: "Cambiar de proyecto", run: () => l.onSwitchProject(nav.repo) }] });
+      pushToast({ title: t("Otro proyecto"), body: nav.message, tone: "info", actions: [{ label: t("Cambiar de proyecto"), run: () => l.onSwitchProject(nav.repo) }] });
       return;
     }
-    pushToast({ title: "No disponible", body: nav.message, tone: "info" });
+    pushToast({ title: t("No disponible"), body: nav.message, tone: "info" });
   };
 
   // system support (once) and clicks on system notifications

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { DiagramLimits, DiagramScopeOption } from "../../shared";
+import { t as tr } from "../../i18n/index.ts";
 
 // Step 1 of the pipeline: which files may be read. It decides on paths and file metadata only (no content is parsed here).
 // Rules: the repo's own ignore rules (git) plus a default exclusion list; nothing outside the chosen root (symlinks are
@@ -175,14 +176,14 @@ export function takeInventory(root: string, scope: string[], limits: DiagramLimi
     inv.files.push({ rel: norm(rel), abs, size: st.size, mtimeMs: st.mtimeMs, kind: custom ?? (isConfig ? "config" : "code") });
   }
   inv.files.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
-  if (secrets) inv.warnings.push(`${secrets} archivo(s) con nombre de credencial o variables de entorno (.env, claves, certificados) no se leyeron.`);
-  if (outside) inv.warnings.push(`${outside} enlace(s) simbólico(s) que salen de la raíz del repo no se siguieron.`);
-  if (tooBig) inv.warnings.push(`${tooBig} archivo(s) superan ${Math.round(limits.maxFileBytes / 1000)} KB y se omitieron.`);
+  if (secrets) inv.warnings.push(tr("{secrets} archivo(s) con nombre de credencial o variables de entorno (.env, claves, certificados) no se leyeron.", { secrets }));
+  if (outside) inv.warnings.push(tr("{outside} enlace(s) simbólico(s) que salen de la raíz del repo no se siguieron.", { outside }));
+  if (tooBig) inv.warnings.push(tr("{tooBig} archivo(s) superan {v} KB y se omitieron.", { tooBig, v: Math.round(limits.maxFileBytes / 1000) }));
   if (overFiles) {
     inv.partial = true;
-    inv.warnings.push(`Se alcanzó el límite de archivos o bytes (${limits.maxFiles} archivos / ${Math.round(limits.maxTotalBytes / 1_000_000)} MB): ${overFiles} quedaron fuera. Acotá el alcance a una aplicación o carpeta.`);
+    inv.warnings.push(tr("Se alcanzó el límite de archivos o bytes ({maxFiles} archivos / {v} MB): {overFiles} quedaron fuera. Acotá el alcance a una aplicación o carpeta.", { maxFiles: limits.maxFiles, v: Math.round(limits.maxTotalBytes / 1_000_000), overFiles }));
   }
-  if (!accept && inv.unsupported) inv.warnings.push(`${inv.unsupported} archivo(s) de lenguajes sin adaptador (Python, Go, Java, PHP, Terraform, Vue…) no se analizaron: solo hay soporte para JavaScript/TypeScript y manifiestos.`);
+  if (!accept && inv.unsupported) inv.warnings.push(tr("{unsupported} archivo(s) de lenguajes sin adaptador (Python, Go, Java, PHP, Terraform, Vue…) no se analizaron: solo hay soporte para JavaScript/TypeScript y manifiestos.", { unsupported: inv.unsupported }));
   return inv;
 }
 
@@ -190,7 +191,7 @@ export function takeInventory(root: string, scope: string[], limits: DiagramLimi
 export function scopeOptions(root: string): DiagramScopeOption[] {
   const listed = (gitList(root) ?? walkList(root)).filter((r) => !excludedByPath(r));
   const nested = nestedRepoDirs(root, listed);
-  const out: DiagramScopeOption[] = [{ id: ".", label: "Todo el repositorio", kind: "repo" }];
+  const out: DiagramScopeOption[] = [{ id: ".", label: tr("Todo el repositorio"), kind: "repo" }];
   const apps = new Set<string>();
   const tops = new Set<string>();
   for (const rel of listed) {

@@ -1,4 +1,5 @@
 import { clip } from "../transcript";
+import { t as tr } from "../../i18n/index.ts";
 
 // Deterministic, local detector of "this closing message asks the person for a decision". It never claims certainty: whatever it
 // finds is reported as inferred, with the signals that matched so the screen can say why. No model calls, no network.
@@ -129,26 +130,26 @@ function detectClosing(text: string, over: Partial<QuestionConfig> = {}): Detect
   const q = n.lastIndexOf("?");
   if (q >= 0) {
     score += 2;
-    tags.push("cierra con una pregunta");
+    tags.push(tr("cierra con una pregunta"));
     if (n.length - q - 1 > cfg.maxAfterQuestionChars) {
       score -= 4;
-      tags.push("siguió escribiendo después de preguntar");
+      tags.push(tr("siguió escribiendo después de preguntar"));
     }
     // A sentence-final question mark is followed by a new sentence; one followed by a lower-case word is inside the sentence (a title, a mention).
     if (/^[ \t]+[a-záéíóúñ]/.test(closing.slice(closing.lastIndexOf("?") + 1))) {
       score -= 4;
-      tags.push("el signo de pregunta no cierra la oración");
+      tags.push(tr("el signo de pregunta no cierra la oración"));
     }
   }
   let positive = 0;
   let positives = 0;
-  for (const s of cfg.positive) if (s.re.test(n)) { positive += s.weight; positives += 1; tags.push(s.tag); }
+  for (const s of cfg.positive) if (s.re.test(n)) { positive += s.weight; positives += 1; tags.push(tr(s.tag)); }
   score += Math.min(positive, 6);
-  for (const s of cfg.negative) if (s.re.test(n)) { score -= s.weight; tags.push(s.tag); }
+  for (const s of cfg.negative) if (s.re.test(n)) { score -= s.weight; tags.push(tr(s.tag)); }
   const alternatives = alternativesOf(prose, cfg.alternativeLines);
   if (alternatives.length > 0 && positives > 0) {
     score += 2;
-    tags.push("alternativas enumeradas");
+    tags.push(tr("alternativas enumeradas"));
   }
   // A decision needs a phrase that asks for one: a question mark and a list are not enough on their own.
   if (positives === 0 || score < cfg.threshold) return null;
@@ -162,7 +163,7 @@ const DECISION_LINE = /^\s*(?:[-*•]\s*)?(?:(?:decisi[oó]n|pregunta|decision|q
 function detectDecisionList(text: string, cfg: QuestionConfig): Detection | null {
   const lines = proseOf(text).split("\n").filter((l) => { const m = DECISION_LINE.exec(l); return !!m && /[?¿]/.test(m[1]); }).map((l) => l.trim());
   if (lines.length === 0) return null;
-  return { score: cfg.threshold, tags: [lines.length === 1 ? "lista de decisiones numeradas (1 pregunta)" : `lista de decisiones numeradas (${lines.length} preguntas)`], closing: lines.join("\n"), alternatives: [] };
+  return { score: cfg.threshold, tags: [lines.length === 1 ? tr("lista de decisiones numeradas (1 pregunta)") : tr("lista de decisiones numeradas ({n} preguntas)", { n: lines.length })], closing: lines.join("\n"), alternatives: [] };
 }
 
 // An introduced list: "siguen abiertas estas decisiones tuyas:" followed by 1. … 2. … items, where at least one item asks something.
@@ -183,7 +184,7 @@ function detectIntroducedList(text: string, cfg: QuestionConfig): Detection | nu
       else if (items.length > 0 || lines[j].trim() !== "") break;
     }
     if (items.length >= 2 && items.some((x) => /[?¿]/.test(x))) {
-      return { score: cfg.threshold, tags: [`lista de ${items.length} decisiones abiertas`], closing: [lines[i].trim(), ...items].join("\n"), alternatives: [] };
+      return { score: cfg.threshold, tags: [tr("lista de {n} decisiones abiertas", { n: items.length })], closing: [lines[i].trim(), ...items].join("\n"), alternatives: [] };
     }
   }
   return null;

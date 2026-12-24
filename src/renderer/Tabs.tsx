@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { iconOf } from "./fileIcons";
+import { t } from "../i18n/index.ts";
 import { Icon, Ellipsis, X } from "./icons";
 
 // VS Code-style editor tabs: a single click opens a *preview* tab (italic) that the next single click replaces,
@@ -176,14 +177,14 @@ export function TabStrip({ tabs, labelOf, githubUrl }: { tabs: EditorTabs; label
     const i = tabs.tabs.findIndex((t) => t.path === path);
     const gh = githubUrl?.(path);
     return [
-      { label: "Cerrar", onClick: () => tabs.close(path) },
-      { label: "Cerrar otros", onClick: () => tabs.closeOthers(path), disabled: tabs.tabs.length < 2 },
-      { label: "Cerrar a la derecha", onClick: () => tabs.closeRight(path), disabled: i === tabs.tabs.length - 1 },
-      { label: "Cerrar todo", onClick: tabs.closeAll },
+      { label: t("Cerrar"), onClick: () => tabs.close(path) },
+      { label: t("Cerrar otros"), onClick: () => tabs.closeOthers(path), disabled: tabs.tabs.length < 2 },
+      { label: t("Cerrar a la derecha"), onClick: () => tabs.closeRight(path), disabled: i === tabs.tabs.length - 1 },
+      { label: t("Cerrar todo"), onClick: tabs.closeAll },
       { label: "", separator: true },
-      { label: "Fijar pestaña", onClick: () => tabs.pin(path), disabled: tabs.tabs[i]?.pinned },
-      { label: "Copiar ruta", onClick: () => void navigator.clipboard.writeText(path) },
-      ...(gh ? [{ label: "Abrir en GitHub", onClick: () => void window.mate.openExternal(gh) }] : []),
+      { label: t("Fijar pestaña"), onClick: () => tabs.pin(path), disabled: tabs.tabs[i]?.pinned },
+      { label: t("Copiar ruta"), onClick: () => void navigator.clipboard.writeText(path) },
+      ...(gh ? [{ label: t("Abrir en GitHub"), onClick: () => void window.mate.openExternal(gh) }] : []),
     ];
   };
 
@@ -220,7 +221,7 @@ export function TabStrip({ tabs, labelOf, githubUrl }: { tabs: EditorTabs; label
               <span className="vicon mono" style={{ color: ic.color }} aria-hidden>{ic.glyph}</span>
               <span className="etab-name">{name}</span>
               {hint && <span className="etab-hint">{hint}</span>}
-              <button className="etab-close" aria-label={`Cerrar ${name}`} title="Cerrar (Ctrl+W)" onClick={(e) => { e.stopPropagation(); tabs.close(path); }} onMouseDown={(e) => e.stopPropagation()}>
+              <button className="etab-close" aria-label={t("Cerrar {name}", { name })} title={t("Cerrar (Ctrl+W)")} onClick={(e) => { e.stopPropagation(); tabs.close(path); }} onMouseDown={(e) => e.stopPropagation()}>
                 <Icon icon={X} size={14} />
               </button>
             </div>
@@ -230,16 +231,16 @@ export function TabStrip({ tabs, labelOf, githubUrl }: { tabs: EditorTabs; label
       <div className="tabbar-actions">
         <button
           className="icon-btn"
-          aria-label="Más acciones de pestañas"
-          title="Más acciones"
+          aria-label={t("Más acciones de pestañas")}
+          title={t("Más acciones")}
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             setMenu({
               x: r.right - 190,
               y: r.bottom + 2,
               items: [
-                { label: "Cerrar todo", onClick: tabs.closeAll },
-                { label: "Cerrar las que no están fijadas", onClick: tabs.closeUnpinned, disabled: tabs.tabs.every((t) => t.pinned) },
+                { label: t("Cerrar todo"), onClick: tabs.closeAll },
+                { label: t("Cerrar las que no están fijadas"), onClick: tabs.closeUnpinned, disabled: tabs.tabs.every((t) => t.pinned) },
               ],
             });
           }}

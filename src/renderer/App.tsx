@@ -39,6 +39,7 @@ import { TerminalPanel, type TerminalHandle } from "./Terminal";
 import { setPref } from "./theme";
 import { t } from "../i18n/index.ts";
 import { useLang } from "../i18n/useLang.ts";
+import { rich } from "./Widgets";
 import { AboutDialog } from "./About";
 import { LangButton } from "./LangButton";
 import { ThemeButton } from "./ThemeButton";
@@ -89,16 +90,16 @@ function SyncNote({ sync, onDismiss }: { sync: SyncState; onDismiss: () => void 
     <div className={`sync-note ${bad ? "sync-bad" : ""}`} role="status">
       <span aria-hidden>{SYNC_ICON[sync.status]}</span>
       <div className="sync-text">
-        <div>{sync.status === "running" ? "Actualizando el branch desde el remoto…" : sync.message}</div>
+        <div>{sync.status === "running" ? t("Actualizando el branch desde el remoto…") : sync.message}</div>
         {bad && sync.command && (
           <div className="sync-cmd">
-            <span className="muted small">Para hacerlo vos, en el repo:</span>
+            <span className="muted small">{t("Para hacerlo vos, en el repo:")}</span>
             <code className="mono inline-code">{sync.command}</code>
-            <button onClick={copy}>{copied ? "Copiado ✓" : "Copiar comando"}</button>
+            <button onClick={copy}>{copied ? t("Copiado ✓") : t("Copiar comando")}</button>
           </div>
         )}
       </div>
-      {sync.status !== "running" && <button onClick={onDismiss} aria-label="Cerrar aviso">✕</button>}
+      {sync.status !== "running" && <button onClick={onDismiss} aria-label={t("Cerrar aviso")}>✕</button>}
     </div>
   );
 }
@@ -201,11 +202,11 @@ export function App() {
     void window.mate.agentsOffer(snapRoot).then((offer) => {
       if (!offer) return;
       pushToast({
-        title: "Este repo no tiene agentes",
-        body: "Podés copiar los agentes de MateIDE (orquestador, backend, frontend y test) a .claude/agents/.",
+        title: t("Este repo no tiene agentes"),
+        body: t("Podés copiar los agentes de MateIDE (orquestador, backend, frontend y test) a .claude/agents/."),
         tone: "info",
         actions: [
-          { label: "Instalar", run: () => (setSection("agents"), setAgentsInstallReq((n) => n + 1)) },
+          { label: t("Instalar"), run: () => (setSection("agents"), setAgentsInstallReq((n) => n + 1)) },
         ],
       });
     });
@@ -309,18 +310,18 @@ export function App() {
     const offState = window.mate.onGithubState(setGh);
     const offEvent = window.mate.onGithubEvent((ev: GithubEvent) => {
       const what: Record<GithubEvent["kind"], { title: string; tone: "ok" | "warn" | "info" }> = {
-        approved: { title: "✔ PR aprobado", tone: "ok" },
-        changes: { title: "Pidieron cambios en tu PR", tone: "warn" },
-        merged: { title: "PR mergeado", tone: "ok" },
-        "checks-failed": { title: "Falló un check de tu PR", tone: "warn" },
-        "review-requested": { title: "Te pidieron revisar un PR", tone: "info" },
+        approved: { title: t("✔ PR aprobado"), tone: "ok" },
+        changes: { title: t("Pidieron cambios en tu PR"), tone: "warn" },
+        merged: { title: t("PR mergeado"), tone: "ok" },
+        "checks-failed": { title: t("Falló un check de tu PR"), tone: "warn" },
+        "review-requested": { title: t("Te pidieron revisar un PR"), tone: "info" },
       };
       pushToast({
         ...what[ev.kind],
         body: `${ev.pr.repo}#${ev.pr.number} · ${ev.pr.title}`,
         actions: [
-          { label: "Abrir PR", run: () => void window.mate.openExternal(ev.pr.url) },
-          { label: "Ver sección", run: () => goGithub.current() },
+          { label: t("Abrir PR"), run: () => void window.mate.openExternal(ev.pr.url) },
+          { label: t("Ver sección"), run: () => goGithub.current() },
         ],
       });
     });
@@ -403,14 +404,14 @@ export function App() {
     },
     openFlow,
     handoff: async (id, cwd, contextTokens) => {
-      if (!root) return { ok: false, message: "No hay un proyecto abierto." };
+      if (!root) return { ok: false, message: t("No hay un proyecto abierto.") };
       const r = await window.mate.handoffBuild(root, cwd, id, contextTokens);
       if (!r.ok) return { ok: false, message: r.error };
       const next = crypto.randomUUID();
-      openInTerminal(`claude --session-id ${next}`, "claude · continuación", cwd ?? undefined);
+      openInTerminal(`claude --session-id ${next}`, t("claude · continuación"), cwd ?? undefined);
       // Pasted, never submitted: the person reads the summary, edits it if they want, and presses Enter.
       const sent = (await termRef.current?.send(next, r.text, { waitMs: 10_000, bootMs: 5_000, submit: false })) ?? false;
-      return sent ? { ok: true } : { ok: false, message: "La terminal nueva no llegó a abrirse." };
+      return sent ? { ok: true } : { ok: false, message: t("La terminal nueva no llegó a abrirse.") };
     },
     observed: observed.root === root ? observed.sessions : [],
   };
@@ -429,12 +430,12 @@ export function App() {
           <div className="repo-actions">
             <button onClick={pickRepo}>
               <Icon icon={FolderOpen} size={ICON_SIZE.action} />
-              Abrir repo…
+              {t("Abrir repo…")}
             </button>
             {snapshot && (
               <button onClick={() => open(snapshot.root, branch)}>
                 <Icon icon={RefreshCw} size={ICON_SIZE.action} />
-                Refrescar
+                {t("Refrescar")}
               </button>
             )}
           </div>
@@ -455,17 +456,17 @@ export function App() {
         <ul className="menu">
           {NAV.map((n) => (
             <li key={n.id}>
-              <button className={n.id === section ? "active" : ""} onClick={() => setSection(n.id)} title={n.label}>
+              <button className={n.id === section ? "active" : ""} onClick={() => setSection(n.id)} title={t(n.label)}>
                 <span className="nav-icon"><Icon icon={n.icon} /></span>
-                <span className="nav-label">{n.label}</span>
-                {n.id === "live" && agentRuns > 0 && <span className="soon nav-count" title="Agentes corriendo en paralelo">{agentRuns}</span>}
-                {n.id === "mission" && needing > 0 && <span className="soon nav-count nav-attn" title="Sesiones que esperan una decisión o respuesta tuya (las inferidas del texto cuentan como posibles)">{needing}</span>}
-                {n.id === "github" && attention > 0 && <span className="soon nav-count" title="PRs aprobados para mergear y revisiones pedidas">{attention}</span>}
+                <span className="nav-label">{t(n.label)}</span>
+                {n.id === "live" && agentRuns > 0 && <span className="soon nav-count" title={t("Agentes corriendo en paralelo")}>{agentRuns}</span>}
+                {n.id === "mission" && needing > 0 && <span className="soon nav-count nav-attn" title={t("Sesiones que esperan una decisión o respuesta tuya (las inferidas del texto cuentan como posibles)")}>{needing}</span>}
+                {n.id === "github" && attention > 0 && <span className="soon nav-count" title={t("PRs aprobados para mergear y revisiones pedidas")}>{attention}</span>}
               </button>
             </li>
           ))}
           <li>
-            <button className={termOpen ? "active" : ""} aria-pressed={termOpen} onClick={() => setTermOpen((o) => !o)} title="Mostrar u ocultar la terminal (Ctrl+`)">
+            <button className={termOpen ? "active" : ""} aria-pressed={termOpen} onClick={() => setTermOpen((o) => !o)} title={t("Mostrar u ocultar la terminal (Ctrl+`)")}>
               <span className="nav-icon"><Icon icon={SquareTerminal} /></span>
               <span className="nav-label">Terminal</span>
               {termCount > 0 && <span className="soon">{termCount}</span>}
@@ -483,12 +484,12 @@ export function App() {
       </nav>
       <div className={`content ${termDock === "right" ? "dock-right" : ""}`}>
         <div className="content-main" style={{ display: termMax && termOpen && termDock === "right" ? "none" : undefined }}>
-        {!snapshot && <p className="muted pad-page">Abrí un repo para empezar.</p>}
+        {!snapshot && <p className="muted pad-page">{t("Abrí un repo para empezar.")}</p>}
         {snapshot && branch && (
           <div className="branch-banner">
-            <span>Viendo el branch <strong className="mono">{branch.name}</strong>, leído de git sin hacer checkout (solo lectura).</span>
-            <button onClick={() => setPending(branch)}>Cambiar a este branch…</button>
-            <button onClick={() => switchTo(snapshot.root, null)}>Volver a la carpeta de trabajo</button>
+            <span>{rich(t("Viendo el branch {branch}, leído de git sin hacer checkout (solo lectura)."), { branch: <strong className="mono">{branch.name}</strong> })}</span>
+            <button onClick={() => setPending(branch)}>{t("Cambiar a este branch…")}</button>
+            <button onClick={() => switchTo(snapshot.root, null)}>{t("Volver a la carpeta de trabajo")}</button>
           </div>
         )}
         {snapshot && pending && (
@@ -554,7 +555,7 @@ export function App() {
         status={status}
         branch={branch}
         sync={sync}
-        sectionLabel={NAV.find((n) => n.id === section)?.label ?? ""}
+        sectionLabel={t(NAV.find((n) => n.id === section)?.label ?? "")}
         viewInfo={viewInfo}
         onBranch={() => setPickerOpen(true)}
         onSync={() => switchTo(snapshot.root, branch)}
@@ -568,7 +569,7 @@ export function App() {
     {prefsOpen && <NotifyPrefsDialog root={root} api={notify} onClose={() => setPrefsOpen(false)} />}
     <ToastHost />
     {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
-    <NotesCapture root={snapshot?.root ?? ""} branch={branchName} onQuote={(text) => { setTermOpen(true); if (!termRef.current?.quote(text)) pushToast({ title: "No hay una terminal abierta", body: "Abrí una terminal (o una sesión de Claude) y volvé a citar.", tone: "warn" }); }} />
+    <NotesCapture root={snapshot?.root ?? ""} branch={branchName} onQuote={(text) => { setTermOpen(true); if (!termRef.current?.quote(text)) pushToast({ title: t("No hay una terminal abierta"), body: t("Abrí una terminal (o una sesión de Claude) y volvé a citar."), tone: "warn" }); }} />
     </StatusProvider>
     </ContinueContext.Provider>
   );

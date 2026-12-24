@@ -8,6 +8,7 @@ import { observer } from "./observe/instance";
 import { isValidRef } from "./source";
 import { terminalCounts } from "./terminal";
 import { mutate, recordsOf, storeProblem, type WsRecord } from "./workspaceStore";
+import { t } from "../i18n/index.ts";
 
 // Read-only inventory of the git worktrees of the opened repo. It never creates, moves or removes anything and never
 // runs a script of the repo. Git is called without a shell and with a timeout; a worktree that cannot be read is
@@ -53,8 +54,8 @@ export function parseWorktrees(out: string): Raw[] {
     else if (key === "branch") cur.branch = val.replace(/^refs\/heads\//, "");
     else if (key === "detached") cur.detached = true;
     else if (key === "bare") cur.bare = true;
-    else if (key === "locked") cur.locked = val || "bloqueado";
-    else if (key === "prunable") cur.prunable = val || "podable";
+    else if (key === "locked") cur.locked = val || t("bloqueado");
+    else if (key === "prunable") cur.prunable = val || t("podable");
   }
   if (cur) list.push(cur);
   return list;
@@ -144,7 +145,7 @@ async function pooled<T, R>(items: T[], limit: number, fn: (item: T) => Promise<
 export async function listWorkspaces(root: string, owner: number | undefined): Promise<WorkspacesResult> {
   const inv = await inventory(root);
   share(root, inv);
-  if (!inv) return { ok: false, error: "No se pudo leer los worktrees (¿es un repo git?)." };
+  if (!inv) return { ok: false, error: t("No se pudo leer los worktrees (¿es un repo git?).") };
   const terms = owner === undefined ? new Map<string, number>() : terminalCounts(owner);
   const records = recordsOf(inv.repoId);
   const now = Date.now();
@@ -212,9 +213,9 @@ export async function knownWorkspace(root: string, path: unknown): Promise<strin
 
 export async function workspaceChanges(root: string, path: unknown): Promise<{ ok: true; lines: string[]; truncated: boolean } | { ok: false; error: string }> {
   const dir = await knownWorkspace(root, path);
-  if (!dir) return { ok: false, error: "Ese worktree no está en el inventario del repo (¿se movió o se borró?)." };
+  if (!dir) return { ok: false, error: t("Ese worktree no está en el inventario del repo (¿se movió o se borró?).") };
   const out = await git(dir, ["status", "--porcelain=v1", "-z", "--untracked-files=normal"]);
-  if (out === null) return { ok: false, error: "No se pudo leer el estado del árbol." };
+  if (out === null) return { ok: false, error: t("No se pudo leer el estado del árbol.") };
   const lines = out.split("\0").filter((l) => l.length > 2);
   return { ok: true, lines: lines.slice(0, MAX_CHANGE_LINES), truncated: lines.length > MAX_CHANGE_LINES };
 }
@@ -247,11 +248,11 @@ const firstLine = (s: string) => s.split("\n").find((l) => l.trim() && !/^(From|
 
 export async function adoptWorkspace(root: string, path: unknown, name?: unknown): Promise<WsOpResult> {
   const inv = await inventory(root);
-  if (!inv) return fail("No se pudo leer los worktrees.");
+  if (!inv) return fail(t("No se pudo leer los worktrees."));
   const wt = inv.raws.find((r) => r.path === path);
-  if (!wt) return fail("Ese worktree no está en el inventario del repo.");
-  if (wt.bare) return fail("Un repositorio bare no tiene árbol de trabajo para adoptar.");
-  if (!existsSync(wt.path)) return fail("La carpeta no existe; primero reconciliá su ubicación.");
+  if (!wt) return fail(t("Ese worktree no está en el inventario del repo."));
+  if (wt.bare) return fail(t("Un repositorio bare no tiene árbol de trabajo para adoptar."));
+  if (!existsSync(wt.path)) return fail(t("La carpeta no existe; primero reconciliá su ubicación."));
   const label = typeof name === "string" && name.trim() ? name.trim().slice(0, 80) : wt.branch ?? basename(wt.path);
   return mutate(inv.repoId, (list): WsOpResult => {
     const existing = list.find((r) => r.id === wt.id);
@@ -261,23 +262,23 @@ export async function adoptWorkspace(root: string, path: unknown, name?: unknown
       existing.path = wt.path;
       existing.branch = wt.branch;
       existing.archived = false;
-      return { ok: true, message: "Ese worktree ya tenía su workspace; se reutilizó." };
+      return { ok: true, message: t("Ese worktree ya tenía su workspace; se reutilizó.") };
     }
     list.push({ id: wt.id, name: label, path: wt.path, branch: wt.branch, archived: false, adoptedAt: Date.now() });
-    return { ok: true, message: `Workspace «${label}» adoptado. No se movió ningún archivo ni se cambió la rama.` };
+    return { ok: true, message: t("Workspace «{label}» adoptado. No se movió ningún archivo ni se cambió la rama.", { label }) };
   });
 }
 
 /** Hides the card from the active views. Code, history and processes are left exactly as they are. */
 export async function archiveWorkspace(root: string, id: unknown, archived: boolean): Promise<WsOpResult> {
-  if (typeof id !== "string") return fail("Datos inválidos.");
+  if (typeof id !== "string") return fail(t("Datos inválidos."));
   const inv = await inventory(root);
-  if (!inv) return fail("No se pudo leer los worktrees.");
+  if (!inv) return fail(t("No se pudo leer los worktrees."));
   return mutate(inv.repoId, (list): WsOpResult => {
     const rec = list.find((r) => r.id === id);
-    if (!rec) return fail("Ese workspace no está adoptado.");
+    if (!rec) return fail(t("Ese workspace no está adoptado."));
     rec.archived = !!archived;
-    return { ok: true, message: archived ? "Ficha archivada: no se borró código ni se detuvo nada." : "Ficha restaurada." };
+    return { ok: true, message: archived ? t("Ficha archivada: no se borró código ni se detuvo nada.") : t("Ficha restaurada.") };
   });
 }
 
@@ -285,47 +286,47 @@ const createCommand = (req: WsCreateRequest) => `git -c core.hooksPath=${devNull
 
 export async function previewCreate(root: string, req: WsCreateRequest): Promise<WsCreatePreview> {
   const problems: string[] = [];
-  const notes: string[] = ["No se ejecutan hooks ni scripts de instalación del repo; instalá las dependencias vos cuando lo necesites."];
+  const notes: string[] = [t("No se ejecutan hooks ni scripts de instalación del repo; instalá las dependencias vos cuando lo necesites.")];
   const base = typeof req?.base === "string" ? req.base : "";
   const branch = typeof req?.branch === "string" ? req.branch.trim() : "";
   const dest = typeof req?.dest === "string" ? req.dest : "";
   const clean: WsCreateRequest = { base, branch, dest };
   const done = (): WsCreatePreview => ({ ok: problems.length === 0, command: createCommand(clean), problems, notes });
   const inv = await inventory(root);
-  if (!inv) return { ok: false, command: createCommand(clean), problems: ["No se pudo leer el repo."], notes: [] };
+  if (!inv) return { ok: false, command: createCommand(clean), problems: [t("No se pudo leer el repo.")], notes: [] };
 
-  if (!isValidRef(base)) problems.push("Elegí una base de la lista de branches.");
-  else if (!(await gitRun(root, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`], 8000)).ok) problems.push("La base ya no existe.");
+  if (!isValidRef(base)) problems.push(t("Elegí una base de la lista de branches."));
+  else if (!(await gitRun(root, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`], 8000)).ok) problems.push(t("La base ya no existe."));
 
-  if (!branch || branch.startsWith("-") || branch.includes("@{") || !(await gitRun(root, ["check-ref-format", `refs/heads/${branch}`], 8000)).ok) problems.push("El nombre de la rama no es válido para git.");
+  if (!branch || branch.startsWith("-") || branch.includes("@{") || !(await gitRun(root, ["check-ref-format", `refs/heads/${branch}`], 8000)).ok) problems.push(t("El nombre de la rama no es válido para git."));
   else {
     if ((await gitRun(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], 8000)).ok) {
       const at = inv.raws.find((r) => r.branch === branch);
-      problems.push(at ? `La rama «${branch}» ya está en uso en ${at.path}: adoptá ese worktree en vez de crear otro.` : `La rama «${branch}» ya existe: elegí otro nombre.`);
+      problems.push(at ? t("La rama «{branch}» ya está en uso en {path}: adoptá ese worktree en vez de crear otro.", { branch, path: at.path }) : t("La rama «{branch}» ya existe: elegí otro nombre.", { branch }));
     }
   }
 
-  if (!isAbsolute(dest)) problems.push("El destino tiene que ser una ruta absoluta.");
+  if (!isAbsolute(dest)) problems.push(t("El destino tiene que ser una ruta absoluta."));
   else {
     const abs = resolve(dest);
     clean.dest = abs;
     const rel = relative(inv.top, abs);
-    if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) problems.push("El destino no puede estar dentro del repo.");
-    else if (inv.raws.some((r) => r.path === abs)) problems.push("Ese destino ya es un worktree del repo.");
+    if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) problems.push(t("El destino no puede estar dentro del repo."));
+    else if (inv.raws.some((r) => r.path === abs)) problems.push(t("Ese destino ya es un worktree del repo."));
     else if (existsSync(abs)) {
       try {
-        if (!statSync(abs).isDirectory()) problems.push("El destino existe y no es una carpeta.");
-        else if (readdirSync(abs).length > 0) problems.push("El destino existe y no está vacío; no lo toco.");
+        if (!statSync(abs).isDirectory()) problems.push(t("El destino existe y no es una carpeta."));
+        else if (readdirSync(abs).length > 0) problems.push(t("El destino existe y no está vacío; no lo toco."));
       } catch {
-        problems.push("No se pudo leer el destino.");
+        problems.push(t("No se pudo leer el destino."));
       }
     } else {
       let up = dirname(abs);
       while (!existsSync(up) && dirname(up) !== up) up = dirname(up);
       try {
-        if (!statSync(up).isDirectory()) problems.push("Una carpeta del camino al destino no es una carpeta.");
+        if (!statSync(up).isDirectory()) problems.push(t("Una carpeta del camino al destino no es una carpeta."));
       } catch {
-        problems.push("No se pudo comprobar el camino al destino.");
+        problems.push(t("No se pudo comprobar el camino al destino."));
       }
     }
   }
@@ -341,7 +342,7 @@ export async function createWorkspace(root: string, req: WsCreateRequest): Promi
   const finish = async (status: "created" | "adopted-existing", message: string): Promise<WsCreateResult> => {
     const inv = await inventory(root);
     const wt = inv?.raws.find((r) => r.path === dest && r.branch === branch);
-    if (!inv || !wt) return { status: "uncertain", message: "Git no confirma el worktree; actualizá el inventario antes de reintentar.", id: null, path: dest || null };
+    if (!inv || !wt) return { status: "uncertain", message: t("Git no confirma el worktree; actualizá el inventario antes de reintentar."), id: null, path: dest || null };
     mutate(inv.repoId, (list) => {
       let rec: WsRecord | undefined = list.find((r) => r.id === wt.id);
       if (!rec) list.push((rec = { id: wt.id, name: "", path: wt.path, branch: wt.branch, archived: false, adoptedAt: Date.now() }));
@@ -349,51 +350,51 @@ export async function createWorkspace(root: string, req: WsCreateRequest): Promi
     });
     return { status, message, id: wt.id, path: wt.path };
   };
-  if (already) return finish("adopted-existing", "Ese worktree ya existía: se reutilizó en vez de crear otro.");
+  if (already) return finish("adopted-existing", t("Ese worktree ya existía: se reutilizó en vez de crear otro."));
 
   const preview = await previewCreate(root, { ...req, branch, dest });
   if (!preview.ok) return { status: "failed", message: preview.problems.join(" "), id: null, path: null };
   const r = await gitRun(root, ["-c", `core.hooksPath=${devNull}`, "worktree", "add", "-b", branch, dest, req.base]);
-  if (r.ok) return finish("created", `Worktree creado en ${dest}.`);
+  if (r.ok) return finish("created", t("Worktree creado en {dest}.", { dest }));
   // The command reported failure; trust git's inventory over its exit status before saying anything.
   const after = await inventory(root);
-  if (after?.raws.some((x) => x.path === dest && x.branch === branch)) return finish("adopted-existing", "Git terminó de crearlo aunque avisó un error; se reutilizó.");
-  if (r.timedOut) return { status: "uncertain", message: "El comando tardó demasiado y no se sabe cómo terminó. Actualizá el inventario antes de reintentar.", id: null, path: dest };
-  return { status: "failed", message: `No se pudo crear el worktree: ${firstLine(r.err) || "error desconocido"}. El borrador se conserva.`, id: null, path: null };
+  if (after?.raws.some((x) => x.path === dest && x.branch === branch)) return finish("adopted-existing", t("Git terminó de crearlo aunque avisó un error; se reutilizó."));
+  if (r.timedOut) return { status: "uncertain", message: t("El comando tardó demasiado y no se sabe cómo terminó. Actualizá el inventario antes de reintentar."), id: null, path: dest };
+  return { status: "failed", message: t("No se pudo crear el worktree: {v}. El borrador se conserva.", { v: firstLine(r.err) || t("error desconocido") }), id: null, path: null };
 }
 
 export async function repairWorkspace(root: string, id: unknown, newPath: unknown): Promise<WsOpResult> {
-  if (typeof id !== "string" || id === "main" || typeof newPath !== "string" || !isAbsolute(newPath)) return fail("Datos inválidos.");
+  if (typeof id !== "string" || id === "main" || typeof newPath !== "string" || !isAbsolute(newPath)) return fail(t("Datos inválidos."));
   const inv = await inventory(root);
-  if (!inv) return fail("No se pudo leer los worktrees.");
+  if (!inv) return fail(t("No se pudo leer los worktrees."));
   const listed = inv.raws.find((r) => r.id === id);
   const rec = recordsOf(inv.repoId).find((r) => r.id === id);
-  if (!listed && !rec) return fail("Ese worktree no existe en el repo.");
-  if (listed && existsSync(listed.path)) return fail("Ese worktree no está ausente: nada que reconciliar.");
+  if (!listed && !rec) return fail(t("Ese worktree no existe en el repo."));
+  if (listed && existsSync(listed.path)) return fail(t("Ese worktree no está ausente: nada que reconciliar."));
   const target = resolve(newPath);
   // The folder must really be this worktree: its `.git` file has to point at git's admin folder for this id.
   let gitdir = "";
   try {
     gitdir = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(target, ".git"), "utf8"))?.[1].trim() ?? "";
   } catch {
-    return fail("Esa carpeta no es un worktree (no tiene archivo .git).");
+    return fail(t("Esa carpeta no es un worktree (no tiene archivo .git)."));
   }
-  if (real(gitdir) !== real(join(inv.commonDir, "worktrees", id))) return fail("Esa carpeta pertenece a otro worktree u otro repo; no es la que se movió.");
+  if (real(gitdir) !== real(join(inv.commonDir, "worktrees", id))) return fail(t("Esa carpeta pertenece a otro worktree u otro repo; no es la que se movió."));
   const r = await gitRun(root, ["worktree", "repair", target], 30_000);
-  if (!r.ok) return fail(`git no pudo reparar el vínculo: ${firstLine(r.err) || "error desconocido"}.`);
+  if (!r.ok) return fail(t("git no pudo reparar el vínculo: {v}.", { v: firstLine(r.err) || t("error desconocido") }));
   const after = await inventory(root);
-  return after?.raws.find((x) => x.id === id)?.path === target ? { ok: true, message: `Ubicación reconciliada: ${target}.` } : fail("Git no confirma la nueva ubicación; actualizá el inventario.");
+  return after?.raws.find((x) => x.id === id)?.path === target ? { ok: true, message: t("Ubicación reconciliada: {target}.", { target }) } : fail(t("Git no confirma la nueva ubicación; actualizá el inventario."));
 }
 
 export async function diagnoseWorkspace(root: string, id: unknown, owner: number | undefined): Promise<{ ok: true; diagnosis: WsDiagnosis } | { ok: false; error: string }> {
-  if (typeof id !== "string") return fail("Datos inválidos.");
+  if (typeof id !== "string") return fail(t("Datos inválidos."));
   const inv = await inventory(root);
   const wt = inv?.raws.find((r) => r.id === id);
-  if (!inv || !wt) return fail("Ese worktree no está en el inventario.");
+  if (!inv || !wt) return fail(t("Ese worktree no está en el inventario."));
   const notes: string[] = [];
   const base: WsDiagnosis = { changes: null, locked: wt.locked, unpushed: null, upstream: null, reachableFromDefault: null, defaultBranch: null, sessions: [], terminals: owner === undefined ? 0 : terminalCounts(owner).get(wt.path) ?? 0, notes };
   if (wt.bare || !existsSync(wt.path)) {
-    notes.push("La carpeta no está disponible: no se pudo leer su estado.");
+    notes.push(t("La carpeta no está disponible: no se pudo leer su estado."));
     return { ok: true, diagnosis: base };
   }
   const st = await git(wt.path, ["status", "--porcelain=v1", "-z", "--untracked-files=normal"]);
@@ -403,7 +404,7 @@ export async function diagnoseWorkspace(root: string, id: unknown, owner: number
     base.upstream = up.out;
     const n = await gitRun(wt.path, ["rev-list", "--count", "@{u}..HEAD"], 8000);
     base.unpushed = n.ok ? Number(n.out) : null;
-  } else notes.push("La rama no tiene upstream: no se puede saber si su trabajo está publicado.");
+  } else notes.push(t("La rama no tiene upstream: no se puede saber si su trabajo está publicado."));
   base.defaultBranch = (await gitRun(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], 8000)).out.replace(/^origin\//, "") || null;
   if (base.defaultBranch) {
     for (const cand of [`refs/remotes/origin/${base.defaultBranch}`, `refs/heads/${base.defaultBranch}`]) {
@@ -413,8 +414,8 @@ export async function diagnoseWorkspace(root: string, id: unknown, owner: number
       break;
     }
   }
-  if (base.reachableFromDefault === false) notes.push("HEAD no está dentro de la rama principal. Si se integró con squash esto no se detecta: no prueba que haya trabajo sin integrar.");
+  if (base.reachableFromDefault === false) notes.push(t("HEAD no está dentro de la rama principal. Si se integró con squash esto no se detecta: no prueba que haya trabajo sin integrar."));
   base.sessions = (await observer.sessions(root)).filter((s) => s.worktreeId.value === wt.id).map((s) => ({ id: s.id, title: s.title, lastActivityMs: s.lastActivityMs }));
-  notes.push("Antigüedad o un PR cerrado no demuestran que el árbol sea descartable.");
+  notes.push(t("Antigüedad o un PR cerrado no demuestran que el árbol sea descartable."));
   return { ok: true, diagnosis: base };
 }

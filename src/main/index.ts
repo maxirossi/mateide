@@ -7,7 +7,7 @@ import { bundledAgents, installAgents, listAgents, repoHasNoAgents } from "./age
 import { addNote, closeDb, deleteNote, listNotes, openDb, reorderNotes, noteText, setNotePrivate, updateNote } from "./db";
 import { approvePr, mergePr, prFileDiff, githubState, prDetail, refreshGithub, startGithubWatcher, stopGithubWatcher } from "./github";
 import { buildMenuTemplate, type MenuAction } from "./menu";
-import { setLang, toLang, type Lang } from "../i18n/index.ts";
+import { setLang, toLang, type Lang, t } from "../i18n/index.ts";
 import { assistantDelete, assistantGet, assistantList, assistantSend, assistantStop, stopAssistant } from "./assistant";
 import { listCatalog } from "./catalog";
 import { checkHealth } from "./health";
@@ -72,9 +72,9 @@ const refArg = (v: unknown): string | null => (typeof v === "string" && isValidR
 
 function load(root: string, ref: string | null = null, owner?: number): LoadResult {
   try {
-    if (!statSync(root).isDirectory()) return { ok: false, error: "La ruta no es una carpeta." };
+    if (!statSync(root).isDirectory()) return { ok: false, error: t("La ruta no es una carpeta.") };
   } catch {
-    return { ok: false, error: "La carpeta no existe." };
+    return { ok: false, error: t("La carpeta no existe.") };
   }
   rememberRepo(root, owner);
   return { ok: true, snapshot: { root, ref } };
@@ -187,11 +187,11 @@ app.whenReady().then(() => {
   };
   ipcMain.handle("decisions:list", (e, root) => {
     const r = validWatchRoot(e, root);
-    return r ? decisions.view(r) : { root: String(root), rev: 0, records: [], readOnly: true, problem: "Ruta inválida." };
+    return r ? decisions.view(r) : { root: String(root), rev: 0, records: [], readOnly: true, problem: t("Ruta inválida.") };
   });
   ipcMain.handle("decisions:op", (e, root, op) => {
     const r = validWatchRoot(e, root);
-    if (!r || typeof op !== "object" || op === null) return { ok: false, code: "invalid", message: "Solicitud inválida." };
+    if (!r || typeof op !== "object" || op === null) return { ok: false, code: "invalid", message: t("Solicitud inválida.") };
     const { result, change } = decisions.apply(r, op);
     if (change) for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send("decisions:changed", change);
     return result;
@@ -216,7 +216,7 @@ app.whenReady().then(() => {
   });
   ipcMain.handle("ws:open", async (_e, root, path) => {
     const dir = await knownWorkspace(String(root), path);
-    if (!dir) return { ok: false, error: "Ese worktree no está en el inventario del repo." };
+    if (!dir) return { ok: false, error: t("Ese worktree no está en el inventario del repo.") };
     createWindow(false, dir);
     return { ok: true };
   });
@@ -230,70 +230,70 @@ app.whenReady().then(() => {
     return r ? fn(r) : fail;
   };
   ipcMain.handle("diagram:scopes", (e, root) => withRoot(e, root, [], (r) => scopesFor(r)));
-  ipcMain.handle("diagram:start", (e, root, req) => withRoot(e, root, { error: "Repositorio inválido." }, (r) => {
+  ipcMain.handle("diagram:start", (e, root, req) => withRoot(e, root, { error: t("Repositorio inválido.") }, (r) => {
     const v = validateRequest(req);
     return typeof v === "string" ? { error: v } : startAnalysis(e.sender, r, v, workerPath());
   }));
-  ipcMain.handle("diagram:explain", (e, root, id) => withRoot(e, root, { error: "Repositorio inválido." }, (r) => {
+  ipcMain.handle("diagram:explain", (e, root, id) => withRoot(e, root, { error: t("Repositorio inválido.") }, (r) => {
     const s = loadSnapshot(r, String(id));
-    return s ? startExplain(e.sender, r, s) : { error: "El diagrama no existe." };
+    return s ? startExplain(e.sender, r, s) : { error: t("El diagrama no existe.") };
   }));
   ipcMain.handle("diagram:cancel", (e, jobId) => {
     if (ownWindow(e)) cancelJob(String(jobId));
   });
   ipcMain.handle("diagram:list", (e, root) => withRoot(e, root, [], (r) => listSnapshots(r)));
-  ipcMain.handle("diagram:get", (e, root, id) => withRoot(e, root, { ok: false, error: "Repositorio inválido." }, (r) => {
+  ipcMain.handle("diagram:get", (e, root, id) => withRoot(e, root, { ok: false, error: t("Repositorio inválido.") }, (r) => {
     const snapshot = loadSnapshot(r, String(id));
-    return snapshot ? { ok: true, snapshot, presentation: loadPresentation(r, snapshot.id), stale: staleness(r, snapshot) } : { ok: false, error: "No se pudo leer el diagrama guardado (no existe o es de otra versión)." };
+    return snapshot ? { ok: true, snapshot, presentation: loadPresentation(r, snapshot.id), stale: staleness(r, snapshot) } : { ok: false, error: t("No se pudo leer el diagrama guardado (no existe o es de otra versión).") };
   }));
   ipcMain.handle("diagram:rename", (e, root, id, title) => withRoot(e, root, false, (r) => renameSnapshot(r, String(id), String(title))));
   ipcMain.handle("diagram:delete", (e, root, id) => withRoot(e, root, [], (r) => (deleteSnapshot(r, String(id)), listSnapshots(r))));
   ipcMain.handle("diagram:presentation", (e, root, id, p) => withRoot(e, root, false, (r) => savePresentation(r, String(id), p)));
-  ipcMain.handle("diagram:openref", (e, root, id, ev) => withRoot(e, root, { ok: false, error: "Repositorio inválido." }, (r) => {
+  ipcMain.handle("diagram:openref", (e, root, id, ev) => withRoot(e, root, { ok: false, error: t("Repositorio inválido.") }, (r) => {
     const s = loadSnapshot(r, String(id));
-    return s ? openRef(r, s, String(ev)) : { ok: false, error: "El diagrama no existe." };
+    return s ? openRef(r, s, String(ev)) : { ok: false, error: t("El diagrama no existe.") };
   }));
-  ipcMain.handle("diagram:mermaid", (e, root, id, inf) => withRoot(e, root, { ok: false, error: "Repositorio inválido." }, (r) => {
+  ipcMain.handle("diagram:mermaid", (e, root, id, inf) => withRoot(e, root, { ok: false, error: t("Repositorio inválido.") }, (r) => {
     const s = loadSnapshot(r, String(id));
-    return s ? { ok: true, text: toMermaid(s, inf === true) } : { ok: false, error: "El diagrama no existe." };
+    return s ? { ok: true, text: toMermaid(s, inf === true) } : { ok: false, error: t("El diagrama no existe.") };
   }));
   ipcMain.handle("diagram:export", async (e, root, id, format, inf) => {
     const r = ownWindow(e) ? validRoot(root) : null;
     const s = r ? loadSnapshot(r, String(id)) : null;
-    if (!s || (format !== "json" && format !== "mermaid")) return { ok: false, error: "No se pudo exportar: diagrama o formato inválido." };
+    if (!s || (format !== "json" && format !== "mermaid")) return { ok: false, error: t("No se pudo exportar: diagrama o formato inválido.") };
     return exportDiagram(s, format, inf === true);
   });
-  ipcMain.handle("db:start", (e, root, req) => withRoot(e, root, { error: "Repositorio inválido." }, (r) => {
+  ipcMain.handle("db:start", (e, root, req) => withRoot(e, root, { error: t("Repositorio inválido.") }, (r) => {
     const v = validateDbRequest(req);
     return typeof v === "string" ? { error: v } : startDbAnalysis(e.sender, r, v, join(__dirname, "dbWorker.js"));
   }));
   ipcMain.handle("db:cancel", (e, jobId) => {
     if (ownWindow(e)) { cancelDb(String(jobId)); cancelAsk(String(jobId)); }
   });
-  ipcMain.handle("db:get", (e, root) => withRoot<import("../shared").DbGetResult>(e, root, { ok: false, error: "Repositorio inválido." }, (r) => {
+  ipcMain.handle("db:get", (e, root) => withRoot<import("../shared").DbGetResult>(e, root, { ok: false, error: t("Repositorio inválido.") }, (r) => {
     const snapshot = loadDb(r);
-    return snapshot ? { ok: true, snapshot, presentation: loadPresentationDb(r), stale: stalenessDb(r, snapshot) } : { ok: false, error: "Todavía no hay un esquema reconstruido para este repositorio.", none: true };
+    return snapshot ? { ok: true, snapshot, presentation: loadPresentationDb(r), stale: stalenessDb(r, snapshot) } : { ok: false, error: t("Todavía no hay un esquema reconstruido para este repositorio."), none: true };
   }));
   ipcMain.handle("db:presentation", (e, root, p) => withRoot(e, root, false, (r) => savePresentationDb(r, p)));
-  ipcMain.handle("db:openref", (e, root, ref) => withRoot(e, root, { ok: false, error: "Repositorio inválido." }, (r) => {
+  ipcMain.handle("db:openref", (e, root, ref) => withRoot(e, root, { ok: false, error: t("Repositorio inválido.") }, (r) => {
     const s = loadDb(r);
-    return s && ref && typeof ref.file === "string" ? openDbRef(r, s, ref) : { ok: false, error: "No hay un análisis guardado." };
+    return s && ref && typeof ref.file === "string" ? openDbRef(r, s, ref) : { ok: false, error: t("No hay un análisis guardado.") };
   }));
-  ipcMain.handle("db:mermaid", (e, root, chainId) => withRoot(e, root, { ok: false, error: "Repositorio inválido." }, (r) => {
+  ipcMain.handle("db:mermaid", (e, root, chainId) => withRoot(e, root, { ok: false, error: t("Repositorio inválido.") }, (r) => {
     const s = loadDb(r);
     const text = s ? mermaidFor(s, typeof chainId === "string" ? chainId : null) : null;
-    return text ? { ok: true, text } : { ok: false, error: "No hay tablas para exportar." };
+    return text ? { ok: true, text } : { ok: false, error: t("No hay tablas para exportar.") };
   }));
   ipcMain.handle("db:export", async (e, root, format, chainId) => {
     const r = ownWindow(e) ? validRoot(root) : null;
     const s = r ? loadDb(r) : null;
-    if (!s || (format !== "json" && format !== "mermaid")) return { ok: false, error: "No se pudo exportar: no hay análisis o el formato es inválido." };
+    if (!s || (format !== "json" && format !== "mermaid")) return { ok: false, error: t("No se pudo exportar: no hay análisis o el formato es inválido.") };
     return exportDb(s, format, typeof chainId === "string" ? chainId : null);
   });
   ipcMain.handle("db:ask", async (e, root, jobId, question) => {
     const r = ownWindow(e) ? validRoot(root) : null;
     const s = r ? loadDb(r) : null;
-    if (!r || !s) return { ok: false, error: "No hay un esquema reconstruido para consultar." };
+    if (!r || !s) return { ok: false, error: t("No hay un esquema reconstruido para consultar.") };
     return askDb(r, s, null, String(jobId), String(question));
   });
   ipcMain.handle("assistant:list", (_e, root) => assistantList(String(root)));
@@ -374,12 +374,12 @@ app.whenReady().then(() => {
   ipcMain.handle("repo:status", (_e, root, ref) => repoStatus(String(root), refArg(ref)));
   ipcMain.handle("repo:checkout", async (_e, root: string, ref) => {
     const r = refArg(ref);
-    return r ? checkoutBranch(String(root), r) : { ok: false, message: "Branch no válido.", command: null };
+    return r ? checkoutBranch(String(root), r) : { ok: false, message: t("Branch no válido."), command: null };
   });
   // Optional: a separate working folder for a branch, opened in its own window (the current window is left as it is).
   ipcMain.handle("repo:worktree", async (_e, root: string, ref) => {
     const r = refArg(ref);
-    if (!r) return { ok: false, message: "Branch no válido.", path: null, created: false, command: null };
+    if (!r) return { ok: false, message: t("Branch no válido."), path: null, created: false, command: null };
     const res = await addWorktree(String(root), r);
     if (res.ok && res.path) createWindow(false, res.path);
     return res;

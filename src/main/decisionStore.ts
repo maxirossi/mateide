@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { applyOp } from "../decisions/ops";
 import { MIGRATIONS, parseFile, type Migration } from "../decisions/schema";
 import { SCHEMA_VERSION, type DecisionsChange, type Op, type OpResult, type RepoView, type StoreFile } from "../decisions/types";
+import { t as tr } from "../i18n/index.ts";
 
 // Persistence of the Decision Center's PERSONAL state (FL-07), in the main process, in Mate's own folder (userData/decisions), never in
 // the observed repository and never in the notes database. One JSON file per project (isolation), `schemaVersion`d, written atomically
@@ -81,10 +82,10 @@ export class DecisionStore implements DecisionRepository {
         try { this.fsx.rename(path, `${path}.corrupt-${this.now()}`); } catch { /* keep going */ }
         const bak = this.fsx.read(`${path}.bak`);
         const fromBak = bak !== null ? parseFile(bak, root, this.migrations, this.version) : null;
-        if (fromBak && fromBak.kind !== "invalid") { parsed = fromBak; note = `El archivo de decisiones estaba dañado (${reason}); se recuperó la copia anterior y el original quedó aparte.`; }
-        else { entry.problem = `El archivo de decisiones no se pudo leer (${reason}); quedó aparte y se empezó vacío.`; parsed = { kind: "ok", file: this.empty(root), migrated: false }; }
+        if (fromBak && fromBak.kind !== "invalid") { parsed = fromBak; note = tr("El archivo de decisiones estaba dañado ({reason}); se recuperó la copia anterior y el original quedó aparte.", { reason }); }
+        else { entry.problem = tr("El archivo de decisiones no se pudo leer ({reason}); quedó aparte y se empezó vacío.", { reason }); parsed = { kind: "ok", file: this.empty(root), migrated: false }; }
       }
-      if (parsed.kind === "future") { entry = { ...entry, file: parsed.file, readOnly: true, problem: `Estos datos los escribió una versión más nueva de Mate (esquema ${parsed.version}). Se muestran, pero no se modifican.` }; }
+      if (parsed.kind === "future") { entry = { ...entry, file: parsed.file, readOnly: true, problem: tr("Estos datos los escribió una versión más nueva de Mate (esquema {version}). Se muestran, pero no se modifican.", { version: parsed.version }) }; }
       else if (parsed.kind === "ok") {
         entry.file = parsed.file;
         if (note) entry.problem = note;
@@ -106,7 +107,7 @@ export class DecisionStore implements DecisionRepository {
 
   apply(root: string, op: Op): { result: OpResult; change: DecisionsChange | null } {
     const e = this.load(root);
-    if (e.readOnly) return { result: { ok: false, code: "readonly", message: e.problem ?? "Datos de una versión más nueva." }, change: null };
+    if (e.readOnly) return { result: { ok: false, code: "readonly", message: e.problem ?? tr("Datos de una versión más nueva.") }, change: null };
     const applied = applyOp(e.file, op, this.now());
     if (!applied.result.ok) { this.stats.failures++; return { result: applied.result, change: null }; }
     if (!applied.result.changed) { this.stats.noops++; return { result: applied.result, change: null }; } // nothing to write
@@ -120,7 +121,7 @@ export class DecisionStore implements DecisionRepository {
       // The change was NOT stored and the in-memory state stays as it was: the caller keeps what the person typed and can retry.
       this.stats.failures++;
       this.cache.delete(root);
-      return { result: { ok: false, code: "io", message: `No se pudo guardar (${err instanceof Error ? err.message : "error de escritura"}).` }, change: null };
+      return { result: { ok: false, code: "io", message: tr("No se pudo guardar ({v}).", { v: err instanceof Error ? err.message : tr("error de escritura") }) }, change: null };
     }
     this.stats.writes++;
     e.file = applied.file;

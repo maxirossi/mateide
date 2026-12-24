@@ -2,6 +2,8 @@
 
 [English](README.md) · **Castellano**
 
+**Un proyecto de [MateLabs](https://matelabs.site).**
+
 IDE de escritorio (Electron + React + TypeScript) para los proyectos de MateLabs: terminal integrada, archivos con pestañas, git y ramas, GitHub, notas y agentes de Claude Code.
 
 ## Ejecutar
@@ -70,7 +72,7 @@ Tests de estos módulos: `npm run test:observe`, `attention`, `mission`, `decisi
 
 ## Estado
 
-Versión 0.1.0, en desarrollo temprano. La interfaz está en castellano.
+Versión 0.1.0, en desarrollo temprano. La interfaz está en castellano (por defecto) e inglés.
 
 ## Dependencias y scripts de instalación
 

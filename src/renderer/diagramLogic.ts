@@ -1,5 +1,6 @@
 import dagre from "@dagrejs/dagre";
 import type { Assertion, DiagramPresentation, DiagramSnapshot, EvidenceBasis, GraphEdge, GraphNode } from "../shared";
+import { t } from "../i18n/index.ts";
 
 // Pure view logic of Diagramas: what is visible (filters, collapsed groups), lifted/aggregated edges and the layout.
 // It only derives from the snapshot; nothing here changes the detected facts.
@@ -91,7 +92,7 @@ export function buildVisible(s: DiagramSnapshot, p: DiagramPresentation, maxNode
     const rels = new Set(members.map((m) => m.relation));
     const asserts = new Set(members.map((m) => m.assertion));
     const single = members.length === 1 || (rels.size === 1 && asserts.size === 1);
-    edges.push({ id: `v_${edges.length}_${members[0].id}`, source: a, target: b, relation: single ? members[0].relation : "grouped", label: single ? `${members[0].label}${members.length > 1 ? ` (×${members.length})` : ""}` : `${members.length} relaciones`, assertion: single ? members[0].assertion : null, members });
+    edges.push({ id: `v_${edges.length}_${members[0].id}`, source: a, target: b, relation: single ? members[0].relation : "grouped", label: single ? `${members[0].label}${members.length > 1 ? ` (×${members.length})` : ""}` : t("{n} relaciones", { n: members.length }), assertion: single ? members[0].assertion : null, members });
   }
   void maxNodes;
   const rank = new Map<string, number>();

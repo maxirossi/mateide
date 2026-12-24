@@ -7,6 +7,7 @@ import { Payload } from "./JsonView";
 import { useStatusInfo } from "./Status";
 import { ReasonHelp } from "./ReasonHelp";
 import { REASON_HINT, REASON_LABEL, agentTokens, fmtDuration, fmtTokens, outliers } from "./delegation";
+import { t } from "../i18n/index.ts";
 
 /** Keeps only the delegations to agents (optionally of one reason) and the turns that contain them. */
 function agentsOnly(events: TraceEvent[], reason: DelegationReason | "all" = "all"): TraceEvent[] {
@@ -28,7 +29,7 @@ function EventRow({ ev, costly }: { ev: TraceEvent; costly: boolean }) {
     return (
       <div className={`ev ev-${ev.kind}`}>
         <span className="ev-time mono muted">{fmtTime(ev.time)}</span>
-        <span className="ev-who">{ev.kind === "prompt" ? "Usuario" : "Claude"}</span>
+        <span className="ev-who">{ev.kind === "prompt" ? t("Usuario") : "Claude"}</span>
         <div className="ev-body">{ev.summary}</div>
       </div>
     );
@@ -46,13 +47,13 @@ function EventRow({ ev, costly }: { ev: TraceEvent; costly: boolean }) {
         )}
         {ev.agent && (
           <span className={`muted nowrap ${costly ? "g-warn" : ""}`}>
-            {ev.agent.toolCalls} tools · {fmtTokens(agentTokens(ev))} tok{costly ? " ▲" : ""}{ev.agent.finished ? "" : " · en curso"}
+            {ev.agent.toolCalls} tools · {fmtTokens(agentTokens(ev))} tok{costly ? " ▲" : ""}{ev.agent.finished ? "" : ` · ${t("en curso")}`}
           </span>
         )}
         <span className="muted nowrap">{fmtDuration(ev.durationMs)}</span>
         {ev.isError && <span className="err-flag">error</span>}
       </button>
-      {open && <Payload text={ev.result ?? "(sin resultado)"} className="ev-result mono" />}
+      {open && <Payload text={ev.result ?? t("(sin resultado)")} className="ev-result mono" />}
     </div>
   );
 }
@@ -90,18 +91,18 @@ function TraceView({ trace }: { trace: SessionTrace }) {
       <h1>{s.title}</h1>
       <p className="muted mono">
         {s.id} · {fmtDate(s.startedAt)} → {fmtTime(s.endedAt)}
-        {isLive(s) && <span className="live"> ● en vivo</span>}
+        {isLive(s) && <span className="live"> ● {t("en vivo")}</span>}
       </p>
       <div className="stats">
-        <div><div className="label">Turnos</div>{s.turns}</div>
+        <div><div className="label">{t("Turnos")}</div>{s.turns}</div>
         <div><div className="label">Tool calls</div>{s.toolCalls}</div>
-        <div><div className="label">Delegaciones</div>{s.delegations}</div>
-        <div><div className="label">Errores</div>{errors}</div>
+        <div><div className="label">{t("Delegaciones")}</div>{s.delegations}</div>
+        <div><div className="label">{t("Errores")}</div>{errors}</div>
         <div><div className="label">Tokens in / out</div>{fmtTokens(s.inputTokens)} / {fmtTokens(s.outputTokens)}</div>
-        <div><div className="label">Cache leída</div>{fmtTokens(s.cacheReadTokens)}</div>
-        <div><div className="label">Tokens subagentes</div>{fmtTokens(cost.tokens)}</div>
-        <div><div className="label">Tiempo en subagentes</div>{fmtDuration(cost.ms) || "—"}</div>
-        <div><div className="label">Modelos</div>{s.models.join(", ") || "—"}</div>
+        <div><div className="label">{t("Cache leída")}</div>{fmtTokens(s.cacheReadTokens)}</div>
+        <div><div className="label">{t("Tokens subagentes")}</div>{fmtTokens(cost.tokens)}</div>
+        <div><div className="label">{t("Tiempo en subagentes")}</div>{fmtDuration(cost.ms) || "—"}</div>
+        <div><div className="label">{t("Modelos")}</div>{s.models.join(", ") || "—"}</div>
       </div>
       {byTool.length > 0 && (
         <div className="chips">
@@ -111,7 +112,7 @@ function TraceView({ trace }: { trace: SessionTrace }) {
         </div>
       )}
       <div className="chips">
-        <button className={`tool-badge ${reason === "all" ? "tool-agent" : ""}`} onClick={() => setReason("all")}>Todos los motivos</button>
+        <button className={`tool-badge ${reason === "all" ? "tool-agent" : ""}`} onClick={() => setReason("all")}>{t("Todos los motivos")}</button>
         <ReasonHelp />
         {[...cost.byReason.entries()].map(([r, v]) => (
           <button key={r} className={`tool-badge ${reason === r ? "tool-agent" : ""}`} title={REASON_HINT[r]} onClick={() => setReason(r)}>
@@ -120,13 +121,13 @@ function TraceView({ trace }: { trace: SessionTrace }) {
         ))}
       </div>
       <div className="tabs">
-        <button className={tab === "graph" ? "active" : ""} onClick={() => setTab("graph")}>Grafo</button>
+        <button className={tab === "graph" ? "active" : ""} onClick={() => setTab("graph")}>{t("Grafo")}</button>
         <button className={tab === "timeline" ? "active" : ""} onClick={() => setTab("timeline")}>Timeline</button>
       </div>
       {tab === "graph" && <AgentGraph events={events} costly={costly} />}
       {tab === "timeline" && turns.map(([turn, evs]) => (
         <section className="card" key={turn}>
-          <div className="turn-head">Turno {turn || "—"}</div>
+          <div className="turn-head">{t("Turno {n}", { n: turn || "—" })}</div>
           {evs.map((e, i) => (
             <EventRow key={i} ev={e} costly={costly.has(e)} />
           ))}
@@ -216,20 +217,20 @@ export function FlowsView({ root, branch, initialSession = "", onResume, inTermi
     };
   }, [root, selected]);
 
-  useStatusInfo(error ? [] : [`${sessions.length} sesiones`, trace?.summary.id === selected && `${trace.summary.turns} turnos`, trace?.summary.id === selected && `${trace.summary.delegations} delegaciones`]);
+  useStatusInfo(error ? [] : [t("{n} sesiones", { n: sessions.length }), trace?.summary.id === selected && t("{n} turnos", { n: trace.summary.turns }), trace?.summary.id === selected && t("{n} delegaciones", { n: trace.summary.delegations })]);
   if (error) return <p className="error pad-page">{error}</p>;
   return (
     <div className="sdd">
       {!loaded ? <Skeleton list /> : null}
       <ul className="specs" hidden={!loaded}>
-        <li><label className="live-notify"><input type="checkbox" checked={every} onChange={(e) => setEvery(e.target.checked)} /> Incluir sesiones sin agentes</label></li>
-        {sessions.length === 0 && <li className="muted">Sin sesiones en curso ni con delegaciones a agentes.</li>}
+        <li><label className="live-notify"><input type="checkbox" checked={every} onChange={(e) => setEvery(e.target.checked)} /> {t("Incluir sesiones sin agentes")}</label></li>
+        {sessions.length === 0 && <li className="muted">{t("Sin sesiones en curso ni con delegaciones a agentes.")}</li>}
         {sessions.map((s) => (
           <li key={s.id}>
             <button className={s.id === selected ? "active" : ""} onClick={() => setSelected(s.id)}>
-              <span>{isLive(s) && <span className="live">● </span>}{s.title}{inTerminal.includes(s.id) && <span className="muted"> · en terminal</span>}</span>
+              <span>{isLive(s) && <span className="live">● </span>}{s.title}{inTerminal.includes(s.id) && <span className="muted"> · {t("en terminal")}</span>}</span>
               <span className="muted mono">{fmtDate(s.startedAt)}</span>
-              <span className="muted">{isLive(s) && <span className="live">en curso · </span>}{s.turns} turnos · {s.delegations === 0 ? (isLive(s) ? "esperando delegaciones" : "sin delegaciones") : `${s.delegations} delegaciones`}</span>
+              <span className="muted">{isLive(s) && <span className="live">{t("en curso")} · </span>}{t("{n} turnos", { n: s.turns })} · {s.delegations === 0 ? (isLive(s) ? t("esperando delegaciones") : t("sin delegaciones")) : t("{n} delegaciones", { n: s.delegations })}</span>
             </button>
           </li>
         ))}
@@ -237,13 +238,13 @@ export function FlowsView({ root, branch, initialSession = "", onResume, inTermi
       <main>
         {trace && trace.summary.id === selected ? (
           <>
-            <div className="dialog-actions"><HistoricalTerminalControl h={trace.summary} root={root} api={continueApi} focusLabel="Ir a la terminal" resumeLabel="Retomar en terminal" /></div>
+            <div className="dialog-actions"><HistoricalTerminalControl h={trace.summary} root={root} api={continueApi} focusLabel={t("Ir a la terminal")} resumeLabel={t("Retomar en terminal")} /></div>
             <TraceView trace={trace} />
           </>
         ) : selected || !loaded ? (
           <Skeleton />
         ) : (
-          <p className="muted">Elegí una sesión.</p>
+          <p className="muted">{t("Elegí una sesión.")}</p>
         )}
       </main>
     </div>

@@ -1,4 +1,5 @@
 import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { t } from "../i18n/index.ts";
 
 // Reusable JSON viewer: a collapsible, colored tree ("Formateado") or the untouched text ("Crudo").
 // <Payload> is what the rest of the app uses for any block of text: it is a plain <pre> unless the text is valid JSON.
@@ -11,14 +12,14 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s
 
 /** One-line summary shown next to a collapsed container. */
 function preview(v: J[] | { [k: string]: J }): string {
-  if (Array.isArray(v)) return `${v.length} ${v.length === 1 ? "elemento" : "elementos"}`;
+  if (Array.isArray(v)) return v.length === 1 ? t("{n} elemento", { n: v.length }) : t("{n} elementos", { n: v.length });
   const parts: string[] = [];
   for (const [k, x] of Object.entries(v)) {
     if (isContainer(x)) continue;
     parts.push(`${k}: ${typeof x === "string" ? JSON.stringify(clip(x, 28)) : String(x)}`);
     if (parts.length === 3) break;
   }
-  return parts.length ? `{ ${parts.join(", ")}${Object.keys(v).length > parts.length ? ", …" : ""} }` : `${Object.keys(v).length} claves`;
+  return parts.length ? `{ ${parts.join(", ")}${Object.keys(v).length > parts.length ? ", …" : ""} }` : t("{n} claves", { n: Object.keys(v).length });
 }
 
 function Scalar({ v }: { v: Exclude<J, J[] | { [k: string]: J }> }) {
@@ -64,8 +65,8 @@ export function JsonTree({ value, defaultDepth = 2 }: { value: unknown; defaultD
   return (
     <Ctl.Provider value={ctl}>
       <div className="j-bar">
-        <button className="tool-badge" onClick={() => setCtl((c) => ({ tick: c.tick + 1, open: true }))}>Expandir todo</button>
-        <button className="tool-badge" onClick={() => setCtl((c) => ({ tick: c.tick + 1, open: false }))}>Contraer todo</button>
+        <button className="tool-badge" onClick={() => setCtl((c) => ({ tick: c.tick + 1, open: true }))}>{t("Expandir todo")}</button>
+        <button className="tool-badge" onClick={() => setCtl((c) => ({ tick: c.tick + 1, open: false }))}>{t("Contraer todo")}</button>
       </div>
       <div className="j-tree"><Node name={null} value={value as J} depth={0} defaultDepth={defaultDepth} /></div>
     </Ctl.Provider>
@@ -74,10 +75,10 @@ export function JsonTree({ value, defaultDepth = 2 }: { value: unknown; defaultD
 
 /** Parses text that is a JSON object/array; null for anything else (plain text, scalars, truncated JSON). */
 export function tryParseJson(text: string): unknown | null {
-  const t = text.trim();
-  if (!(t.startsWith("{") || t.startsWith("[")) || t.length < 2) return null;
+  const s = text.trim();
+  if (!(s.startsWith("{") || s.startsWith("[")) || s.length < 2) return null;
   try {
-    const v = JSON.parse(t);
+    const v = JSON.parse(s);
     return isContainer(v as J) ? v : null;
   } catch {
     return null;
@@ -96,9 +97,9 @@ export function Payload({ text, className, fallback }: { text: string; className
   return (
     <div className="j-payload">
       <div className="j-bar">
-        <button className={`tool-badge ${!raw ? "tool-agent" : ""}`} onClick={() => setRaw(false)}>Formateado</button>
-        <button className={`tool-badge ${raw ? "tool-agent" : ""}`} onClick={() => setRaw(true)}>Crudo</button>
-        <button className="tool-badge" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>{copied ? "Copiado ✓" : "Copiar"}</button>
+        <button className={`tool-badge ${!raw ? "tool-agent" : ""}`} onClick={() => setRaw(false)}>{t("Formateado")}</button>
+        <button className={`tool-badge ${raw ? "tool-agent" : ""}`} onClick={() => setRaw(true)}>{t("Crudo")}</button>
+        <button className="tool-badge" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>{copied ? t("Copiado ✓") : t("Copiar")}</button>
       </div>
       {raw ? <pre className={className}>{text}</pre> : <JsonTree value={parsed} />}
     </div>

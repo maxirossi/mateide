@@ -1,4 +1,5 @@
 import type { TokenBuckets, UsageSession } from "../shared";
+import { t } from "../i18n/index.ts";
 
 // Pure arithmetic over the usage report: totals, groupings and the warnings worth a look. No I/O.
 
@@ -54,9 +55,9 @@ export function warnings(sessions: UsageSession[]): UsageWarning[] {
     const own = s.own;
     const ag = agentsTotal(s);
     const hit = cacheHit(own);
-    if (own.messages >= 20 && hit !== null && hit < 0.8) out.push({ sessionId: s.id, text: `Solo ${Math.round(hit * 100)}% del prompt salió de la cache (${own.messages} respuestas).` });
-    if (s.agents.length > 0 && grand(ag) > grand(own)) out.push({ sessionId: s.id, text: `Los ${s.agents.length} subagentes gastaron más (${Math.round((grand(ag) / Math.max(1, grand(own))) * 100)}%) que la conversación principal.` });
-    if (s.compactions >= 3) out.push({ sessionId: s.id, text: `${s.compactions} compactaciones: el contexto se llenó varias veces.` });
+    if (own.messages >= 20 && hit !== null && hit < 0.8) out.push({ sessionId: s.id, text: t("Solo {pct}% del prompt salió de la cache ({n} respuestas).", { pct: Math.round(hit * 100), n: own.messages }) });
+    if (s.agents.length > 0 && grand(ag) > grand(own)) out.push({ sessionId: s.id, text: t("Los {n} subagentes gastaron más ({pct}%) que la conversación principal.", { n: s.agents.length, pct: Math.round((grand(ag) / Math.max(1, grand(own))) * 100) }) });
+    if (s.compactions >= 3) out.push({ sessionId: s.id, text: t("{n} compactaciones: el contexto se llenó varias veces.", { n: s.compactions }) });
   }
   return out;
 }

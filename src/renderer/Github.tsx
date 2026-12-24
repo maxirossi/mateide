@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { GithubState, PrInfo } from "../shared";
 import { PrPanel } from "./PrPanel";
 import { Icon, RefreshCw } from "./icons";
+import { t } from "../i18n/index.ts";
+import { rich } from "./Widgets";
 
 // "GitHub" section: the user's open PRs and the ones waiting for their review, read through `gh` by the main process
 // (see main/github.ts). When `gh` is missing or has no session, it explains how to fix it for this OS.
@@ -26,17 +28,17 @@ function PrRow({ pr, showAuthor, selected, onSelect }: { pr: PrInfo; showAuthor?
   const c = pr.checks ? CHECKS[pr.checks] : null;
   return (
     <li>
-      <button className={`pr-row${selected ? " sel" : ""}`} onClick={() => onSelect(pr)} title="Ver el detalle">
+      <button className={`pr-row${selected ? " sel" : ""}`} onClick={() => onSelect(pr)} title={t("Ver el detalle")}>
         <span className="pr-title">{pr.title}</span>
         <span className="pr-meta muted mono">
           {pr.repo}#{pr.number}
-          {showAuthor && pr.author ? ` · de ${pr.author}` : ""}
+          {showAuthor && pr.author ? ` · ${t("de {author}", { author: pr.author })}` : ""}
         </span>
         <span className="pr-badges">
           {pr.isDraft && <span className="pr-chip pr-wait">Draft</span>}
-          {pr.state === "MERGED" && <span className="pr-chip pr-ok">Mergeado</span>}
-          {d && pr.state === "OPEN" && <span className={`pr-chip ${d.cls}`}>{d.label}</span>}
-          {c && pr.state === "OPEN" && <span className={`pr-chip ${c.cls}`}>{c.label}</span>}
+          {pr.state === "MERGED" && <span className="pr-chip pr-ok">{t("Mergeado")}</span>}
+          {d && pr.state === "OPEN" && <span className={`pr-chip ${d.cls}`}>{t(d.label)}</span>}
+          {c && pr.state === "OPEN" && <span className={`pr-chip ${c.cls}`}>{t(c.label)}</span>}
         </span>
       </button>
     </li>
@@ -61,20 +63,20 @@ const APT = 'sudo mkdir -p -m 755 /etc/apt/keyrings && wget -qO- https://cli.git
 
 /** Install command for the OS (and Linux distribution) the app runs on. */
 function installSteps(platform: string, distro: string): { os: string; steps: Step[]; note?: string } {
-  if (platform === "darwin") return { os: "macOS", steps: [{ label: "Con Homebrew", command: "brew install gh" }] };
+  if (platform === "darwin") return { os: "macOS", steps: [{ label: t("Con Homebrew"), command: "brew install gh" }] };
   if (platform === "win32")
     return {
       os: "Windows",
-      steps: [{ label: "Con winget", command: "winget install --id GitHub.cli" }],
-      note: "También sirve `scoop install gh` o `choco install gh`. Después reabrí la app para que encuentre `gh` en el PATH.",
+      steps: [{ label: t("Con winget"), command: "winget install --id GitHub.cli" }],
+      note: t("También sirve `scoop install gh` o `choco install gh`. Después reabrí la app para que encuentre `gh` en el PATH."),
     };
   const d = ` ${distro} `;
-  if (/ (debian|ubuntu|linuxmint|pop|raspbian|elementary|zorin) /.test(d)) return { os: "Linux (Debian/Ubuntu)", steps: [{ label: "Repositorio oficial de GitHub CLI", command: APT }] };
-  if (/ (fedora|rhel|centos|rocky|almalinux) /.test(d)) return { os: "Linux (Fedora/RHEL)", steps: [{ label: "Con dnf", command: "sudo dnf install gh" }] };
-  if (/ (arch|manjaro|endeavouros) /.test(d)) return { os: "Linux (Arch)", steps: [{ label: "Con pacman", command: "sudo pacman -S github-cli" }] };
-  if (/ (suse|opensuse|sles) /.test(d)) return { os: "Linux (openSUSE)", steps: [{ label: "Con zypper", command: "sudo zypper install gh" }] };
-  if (/ alpine /.test(d)) return { os: "Linux (Alpine)", steps: [{ label: "Con apk", command: "sudo apk add github-cli" }] };
-  return { os: "Linux", steps: [], note: "No reconocí la distribución. Seguí la guía oficial para tu sistema." };
+  if (/ (debian|ubuntu|linuxmint|pop|raspbian|elementary|zorin) /.test(d)) return { os: "Linux (Debian/Ubuntu)", steps: [{ label: t("Repositorio oficial de GitHub CLI"), command: APT }] };
+  if (/ (fedora|rhel|centos|rocky|almalinux) /.test(d)) return { os: "Linux (Fedora/RHEL)", steps: [{ label: t("Con dnf"), command: "sudo dnf install gh" }] };
+  if (/ (arch|manjaro|endeavouros) /.test(d)) return { os: "Linux (Arch)", steps: [{ label: t("Con pacman"), command: "sudo pacman -S github-cli" }] };
+  if (/ (suse|opensuse|sles) /.test(d)) return { os: "Linux (openSUSE)", steps: [{ label: t("Con zypper"), command: "sudo zypper install gh" }] };
+  if (/ alpine /.test(d)) return { os: "Linux (Alpine)", steps: [{ label: t("Con apk"), command: "sudo apk add github-cli" }] };
+  return { os: "Linux", steps: [], note: t("No reconocí la distribución. Seguí la guía oficial para tu sistema.") };
 }
 
 function CommandStep({ step, onRun }: { step: Step; onRun: (command: string) => void }) {
@@ -83,8 +85,8 @@ function CommandStep({ step, onRun }: { step: Step; onRun: (command: string) => 
       <div className="muted small">{step.label}</div>
       <pre className="file-raw">{step.command}</pre>
       <div className="gh-step-actions">
-        <button onClick={() => void navigator.clipboard.writeText(step.command)}>Copiar</button>
-        <button onClick={() => onRun(step.command)}>Ejecutar en la terminal</button>
+        <button onClick={() => void navigator.clipboard.writeText(step.command)}>{t("Copiar")}</button>
+        <button onClick={() => onRun(step.command)}>{t("Ejecutar en la terminal")}</button>
       </div>
     </div>
   );
@@ -98,22 +100,22 @@ function Setup({ state, onRun, onRetry }: { state: GithubState; onRun: (command:
       <h1>GitHub</h1>
       {missing ? (
         <>
-          <p>Esta sección usa la CLI de GitHub (<span className="mono">gh</span>) para ver tus PRs y avisarte cuando se aprueban. No está instalada en este equipo ({install.os}).</p>
-          <h2>1. Instalar gh</h2>
+          <p>{rich(t("Esta sección usa la CLI de GitHub ({gh}) para ver tus PRs y avisarte cuando se aprueban. No está instalada en este equipo ({os})."), { gh: <span className="mono">gh</span>, os: install.os })}</p>
+          <h2>{t("1. Instalar gh")}</h2>
           {install.steps.map((s) => <CommandStep key={s.label} step={s} onRun={onRun} />)}
           {install.note && <p className="muted">{install.note}</p>}
-          <p><button onClick={() => open("https://github.com/cli/cli#installation")}>Guía oficial de instalación ↗</button></p>
-          <h2>2. Iniciar sesión</h2>
+          <p><button onClick={() => open("https://github.com/cli/cli#installation")}>{t("Guía oficial de instalación ↗")}</button></p>
+          <h2>{t("2. Iniciar sesión")}</h2>
         </>
       ) : (
         <>
-          <p><span className="mono">gh</span> está instalado pero no tiene una sesión iniciada.</p>
+          <p>{rich(t("{gh} está instalado pero no tiene una sesión iniciada."), { gh: <span className="mono">gh</span> })}</p>
           {state.error && <p className="muted small">{state.error}</p>}
-          <h2>Iniciar sesión</h2>
+          <h2>{t("Iniciar sesión")}</h2>
         </>
       )}
-      <CommandStep step={{ label: "Elegí GitHub.com y el navegador; la app nunca ve tu token", command: "gh auth login --hostname github.com --web" }} onRun={onRun} />
-      <p><button className="primary" onClick={onRetry}>Ya lo hice, reintentar</button></p>
+      <CommandStep step={{ label: t("Elegí GitHub.com y el navegador; la app nunca ve tu token"), command: "gh auth login --hostname github.com --web" }} onRun={onRun} />
+      <p><button className="primary" onClick={onRetry}>{t("Ya lo hice, reintentar")}</button></p>
     </div>
   );
 }
@@ -122,7 +124,7 @@ const ICON_REFRESH = 15;
 
 function ago(ms: number): string {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
-  return s < 60 ? "hace unos segundos" : s < 3600 ? `hace ${Math.round(s / 60)} min` : `hace ${Math.round(s / 3600)} h`;
+  return s < 60 ? t("hace unos segundos") : s < 3600 ? t("hace {n} min", { n: Math.round(s / 60) }) : t("hace {n} h", { n: Math.round(s / 3600) });
 }
 
 export function GithubView({ state, onRefresh, onTerminal }: { state: GithubState | null; onRefresh: () => void | Promise<unknown>; onTerminal: (command: string, title: string) => void }) {
@@ -132,7 +134,7 @@ export function GithubView({ state, onRefresh, onTerminal }: { state: GithubStat
     setBusy(true);
     void Promise.resolve(onRefresh()).finally(() => setBusy(false));
   };
-  if (!state || (state.status === "ok" && !state.login)) return <p className="muted pad-page">Consultando GitHub…</p>;
+  if (!state || (state.status === "ok" && !state.login)) return <p className="muted pad-page">{t("Consultando GitHub…")}</p>;
   if (state.status === "missing" || state.status === "unauthenticated") return <Setup state={state} onRun={(c) => onTerminal(c, "gh")} onRetry={onRefresh} />;
   const all = [...state.mine, ...state.review, ...state.merged];
   const selected = all.find((p) => p.id === selectedId) ?? null;
@@ -144,23 +146,23 @@ export function GithubView({ state, onRefresh, onTerminal }: { state: GithubStat
         <div className="gh-main">
           <div className="gh-head">
             <h1>GitHub</h1>
-            <button className="gh-refresh" onClick={refresh} disabled={busy} title="Consultar GitHub ahora">
-              <Icon icon={RefreshCw} size={ICON_REFRESH} className={busy ? "spin" : undefined} /> {busy ? "Actualizando…" : "Actualizar"}
+            <button className="gh-refresh" onClick={refresh} disabled={busy} title={t("Consultar GitHub ahora")}>
+              <Icon icon={RefreshCw} size={ICON_REFRESH} className={busy ? "spin" : undefined} /> {busy ? t("Actualizando…") : t("Actualizar")}
             </button>
           </div>
           <p className="muted">
-            Sesión de <span className="mono">{state.login}</span> · actualizado {ago(state.fetchedAt)}. Se consulta cada minuto mientras la app está abierta.
+            {rich(t("Sesión de {login} · actualizado {when}. Se consulta cada minuto mientras la app está abierta."), { login: <span className="mono">{state.login}</span>, when: ago(state.fetchedAt) })}
           </p>
-          {state.status === "error" && <p className="error">No se pudo actualizar: {state.error}. Se muestran los últimos datos.</p>}
-          {ready.length > 0 && <p className="notice">✔ {ready.length} PR{ready.length === 1 ? "" : "s"} aprobado{ready.length === 1 ? "" : "s"} listo{ready.length === 1 ? "" : "s"} para mergear.</p>}
-          <Group title="Mis PRs abiertos" prs={state.mine} empty="No tenés PRs abiertos." selectedId={selectedId} onSelect={select} />
-          <Group title="Pidieron mi revisión" prs={state.review} empty="Nadie te pidió revisión." showAuthor selectedId={selectedId} onSelect={select} />
+          {state.status === "error" && <p className="error">{t("No se pudo actualizar: {error}. Se muestran los últimos datos.", { error: state.error ?? "" })}</p>}
+          {ready.length > 0 && <p className="notice">{ready.length === 1 ? t("✔ {n} PR aprobado listo para mergear.", { n: ready.length }) : t("✔ {n} PRs aprobados listos para mergear.", { n: ready.length })}</p>}
+          <Group title={t("Mis PRs abiertos")} prs={state.mine} empty={t("No tenés PRs abiertos.")} selectedId={selectedId} onSelect={select} />
+          <Group title={t("Pidieron mi revisión")} prs={state.review} empty={t("Nadie te pidió revisión.")} showAuthor selectedId={selectedId} onSelect={select} />
           <details className="gh-merged">
-            <summary>Mergeados recientemente ({state.merged.length})</summary>
+            <summary>{t("Mergeados recientemente ({n})", { n: state.merged.length })}</summary>
             <ul className="plain pr-list">{state.merged.map((p) => <PrRow key={p.id} pr={p} selected={p.id === selectedId} onSelect={select} />)}</ul>
           </details>
         </div>
-        {selected && <PrPanel key={selected.id} pr={selected} login={state.login} onClose={() => setSelectedId(null)} onChanged={() => void onRefresh()} onTerminal={(c, t) => onTerminal(c, t)} />}
+        {selected && <PrPanel key={selected.id} pr={selected} login={state.login} onClose={() => setSelectedId(null)} onChanged={() => void onRefresh()} onTerminal={(c, title) => onTerminal(c, title)} />}
       </div>
     </div>
   );

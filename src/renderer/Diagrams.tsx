@@ -7,6 +7,8 @@ import { pushToast } from "./Toasts";
 import { useStatusInfo } from "./Status";
 import { useTheme } from "./theme";
 import { AppSelect } from "./AppSelect";
+import { t } from "../i18n/index.ts";
+import { useLang } from "../i18n/useLang.ts";
 
 // "Diagramas": maps of the open repo's code and architecture, built from its files. Every node and arrow carries the lines that
 // sustain it; inferences are dashed and labelled. The static analysis runs in a worker of the main process and works without AI.
@@ -23,14 +25,15 @@ type Pending = { evidence: Evidence; why: string } | null;
 interface NodeData extends Record<string, unknown> { node: GraphNode; members: number; collapsed: boolean; selected: boolean }
 
 function DNode({ data }: NodeProps<Node<NodeData>>) {
+  useLang();
   const n = data.node;
   const cls = `dg-node dg-${n.assertion}${data.selected ? " sel" : ""}`;
   return (
     <div className={cls} title={n.summary ?? n.label}>
       <Handle type="target" position={Position.Left} className="dg-handle" />
-      <div className="dg-kind"><span aria-hidden="true">{GLYPH[n.assertion]}</span> {n.kind}{n.assertion !== "static" && <span className="dg-tag"> · {ASSERT_LABEL[n.assertion]}</span>}</div>
+      <div className="dg-kind"><span aria-hidden="true">{GLYPH[n.assertion]}</span> {n.kind}{n.assertion !== "static" && <span className="dg-tag"> · {t(ASSERT_LABEL[n.assertion])}</span>}</div>
       <div className="dg-label">{n.label}</div>
-      {data.collapsed && data.members > 0 && <div className="dg-sub">▸ {data.members} elementos agrupados</div>}
+      {data.collapsed && data.members > 0 && <div className="dg-sub">{t("▸ {n} elementos agrupados", { n: data.members })}</div>}
       <Handle type="source" position={Position.Right} className="dg-handle" />
     </div>
   );
@@ -74,6 +77,7 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
   const curId = useRef<string | null>(null);
   const alive = useRef(true);
   const theme = useTheme().theme;
+  const lang = useLang();
 
   const loadDiagram = useCallback(async (id: string) => {
     const r = await window.mate.diagramGet(root, id);
@@ -119,7 +123,7 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
           setError(null);
           void refreshList(e.diagramId);
         } else if (e.kind === "error") setError(e.message);
-        else if (e.kind === "cancelled") pushToast({ title: "Análisis cancelado", body: "No se guardó nada.", tone: "info" });
+        else if (e.kind === "cancelled") pushToast({ title: t("Análisis cancelado"), body: t("No se guardó nada."), tone: "info" });
       }
     });
     return () => {
@@ -131,7 +135,7 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
 
   const generate = async (replaceId?: string) => {
     setError(null);
-    setBusy({ stage: "inventory", message: "Preparando…", counts: {}, ai: false });
+    setBusy({ stage: "inventory", message: t("Preparando…"), counts: {}, ai: false });
     jobRef.current = null;
     const r = await window.mate.diagramStart(root, { view, scope: scope === "." ? [] : [scope], detail, ...(replaceId ? { replaceId } : {}) });
     if ("error" in r) {
@@ -144,7 +148,7 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
   };
   const explain = async () => {
     if (!cur) return;
-    setBusy({ stage: "ai", message: "Pidiéndole explicaciones a tu CLI de Claude…", counts: {}, ai: true });
+    setBusy({ stage: "ai", message: t("Pidiéndole explicaciones a tu CLI de Claude…"), counts: {}, ai: true });
     jobRef.current = null;
     const r = await window.mate.diagramExplain(root, cur.snapshot.id);
     if ("error" in r) {
@@ -164,9 +168,9 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
   };
 
   const snap = cur?.snapshot ?? null;
-  const visible = useMemo(() => (snap ? buildVisible(snap, pres) : null), [snap, pres]);
+  const visible = useMemo(() => (snap ? buildVisible(snap, pres) : null), [snap, pres, lang]);
   const kindsAll = useMemo(() => (snap ? [...new Set(snap.nodes.map((n) => n.kind).filter((k) => k !== "folder"))].sort() : []), [snap]);
-  useStatusInfo(snap && visible ? [`${visible.nodes.length}/${snap.nodes.length} nodos`, `${visible.edges.length} relaciones`] : []);
+  useStatusInfo(snap && visible ? [t("{shown}/{total} nodos", { shown: visible.nodes.length, total: snap.nodes.length }), t("{n} relaciones", { n: visible.edges.length })] : []);
 
   const { rfNodes, rfEdges } = useMemo(() => {
     if (!snap || !visible) return { rfNodes: [] as Node[], rfEdges: [] as Edge[] };
@@ -205,7 +209,7 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
       const selE = sel?.type === "edge" && sel.id === e.id;
       return {
         id: e.id, source: e.source, target: e.target,
-        label: `${e.label}${e.assertion && e.assertion !== "static" ? ` · ${ASSERT_LABEL[e.assertion]}` : ""}`,
+        label: `${e.label}${e.assertion && e.assertion !== "static" ? ` · ${t(ASSERT_LABEL[e.assertion])}` : ""}`,
         markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
         style: { strokeDasharray: inferred ? "6 4" : undefined, strokeWidth: selE ? 2.5 : 1.4, opacity: inferred ? 0.8 : 1 },
         labelStyle: { fontSize: 10 }, labelBgPadding: [4, 2], labelBgBorderRadius: 3, interactionWidth: 18,
@@ -213,7 +217,7 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
       } as Edge;
     });
     return { rfNodes: nodes, rfEdges: edges };
-  }, [snap, visible, pres.positions, pres.collapsed, sel]);
+  }, [snap, visible, pres.positions, pres.collapsed, sel, lang]);
 
   // The canvas remounts (and fits) whenever the set of visible nodes changes; only the very first render keeps a restored zoom.
   const flowKey = `${snap?.id ?? ""}:${rfNodes.map((n) => n.id).join("|").length}:${rfNodes.length}:${pres.collapsed.length}:${pres.filters.assertions.length}${pres.filters.bases.length}${pres.filters.kinds.length}`;
@@ -238,7 +242,7 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
       return;
     }
     if (r.changed && !force) {
-      setPending({ evidence: e, why: `${r.path} cambió desde el análisis: las líneas ${r.startLine}-${r.endLine} pueden ya no corresponder a este elemento.` });
+      setPending({ evidence: e, why: t("{path} cambió desde el análisis: las líneas {start}-{end} pueden ya no corresponder a este elemento.", { path: r.path, start: r.startLine, end: r.endLine }) });
       return;
     }
     setPending(null);
@@ -248,7 +252,7 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
   const exportAs = async (format: "json" | "mermaid") => {
     if (!snap) return;
     const r = await window.mate.diagramExport(root, snap.id, format, exportInferred);
-    if (r.ok) pushToast({ title: "Diagrama exportado", body: r.path, tone: "ok" });
+    if (r.ok) pushToast({ title: t("Diagrama exportado"), body: r.path, tone: "ok" });
     else if (!r.canceled) setError(r.error);
   };
   const copyMermaid = async () => {
@@ -256,49 +260,49 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
     const r = await window.mate.diagramMermaid(root, snap.id, exportInferred);
     if (r.ok) {
       await navigator.clipboard.writeText(r.text);
-      pushToast({ title: "Mermaid copiado", tone: "ok" });
+      pushToast({ title: t("Mermaid copiado"), tone: "ok" });
     } else setError(r.error);
   };
 
   const scopeSel = (
-    <AppSelect size="compact" searchable searchPlaceholder="Buscar alcance…" value={scope} onChange={(v) => setScope(v)} aria-label="Alcance" disabled={!!busy}>
-      {scopes.map((s) => <option key={s.id} value={s.id}>{s.kind === "repo" ? s.label : `${s.kind === "app" ? "App/paquete" : "Carpeta"}: ${s.label}`}</option>)}
+    <AppSelect size="compact" searchable searchPlaceholder={t("Buscar alcance…")} value={scope} onChange={(v) => setScope(v)} aria-label={t("Alcance")} disabled={!!busy}>
+      {scopes.map((s) => <option key={s.id} value={s.id}>{s.kind === "repo" ? s.label : `${s.kind === "app" ? t("App/paquete") : t("Carpeta")}: ${s.label}`}</option>)}
     </AppSelect>
   );
   const toolbar = (
     <div className="dg-toolbar">
-      <div className="tabs" role="tablist" aria-label="Vista">
-        <button role="tab" aria-selected={view === "code"} className={view === "code" ? "active" : ""} onClick={() => setView("code")} disabled={!!busy}>Código</button>
-        <button role="tab" aria-selected={view === "architecture"} className={view === "architecture" ? "active" : ""} onClick={() => setView("architecture")} disabled={!!busy}>Arquitectura</button>
+      <div className="tabs" role="tablist" aria-label={t("Vista")}>
+        <button role="tab" aria-selected={view === "code"} className={view === "code" ? "active" : ""} onClick={() => setView("code")} disabled={!!busy}>{t("Código")}</button>
+        <button role="tab" aria-selected={view === "architecture"} className={view === "architecture" ? "active" : ""} onClick={() => setView("architecture")} disabled={!!busy}>{t("Arquitectura")}</button>
       </div>
       {scopeSel}
       {view === "code" && (
-        <AppSelect size="compact" value={detail} onChange={(v) => setDetail(v as "modules" | "symbols")} aria-label="Nivel de detalle" disabled={!!busy}>
-          <option value="modules">Detalle: módulos</option>
-          <option value="symbols">Detalle: símbolos</option>
+        <AppSelect size="compact" value={detail} onChange={(v) => setDetail(v as "modules" | "symbols")} aria-label={t("Nivel de detalle")} disabled={!!busy}>
+          <option value="modules">{t("Detalle: módulos")}</option>
+          <option value="symbols">{t("Detalle: símbolos")}</option>
         </AppSelect>
       )}
-      {busy ? <button onClick={cancel}>Cancelar</button> : <button className="primary" onClick={() => void generate(cur && cur.snapshot.view === view && JSON.stringify(cur.snapshot.scope) === JSON.stringify(scope === "." ? [] : [scope]) && cur.snapshot.detail === detail ? cur.snapshot.id : undefined)}>{cur && cur.snapshot.view === view ? "Actualizar" : "Generar"}</button>}
+      {busy ? <button onClick={cancel}>{t("Cancelar")}</button> : <button className="primary" onClick={() => void generate(cur && cur.snapshot.view === view && JSON.stringify(cur.snapshot.scope) === JSON.stringify(scope === "." ? [] : [scope]) && cur.snapshot.detail === detail ? cur.snapshot.id : undefined)}>{cur && cur.snapshot.view === view ? t("Actualizar") : t("Generar")}</button>}
       <span className="grow" />
-      <button onClick={() => setLibOpen((o) => !o)} aria-expanded={libOpen}>Biblioteca{list ? ` (${list.length})` : ""} {libOpen ? "▾" : "▸"}</button>
+      <button onClick={() => setLibOpen((o) => !o)} aria-expanded={libOpen}>{t("Biblioteca")}{list ? ` (${list.length})` : ""} {libOpen ? "▾" : "▸"}</button>
     </div>
   );
 
-  if (list === null) return <div className="detail"><p className="muted">Cargando…</p></div>;
+  if (list === null) return <div className="detail"><p className="muted">{t("Cargando…")}</p></div>;
 
   const library = libOpen && (
     <div className="dg-lib card">
-      {list.length === 0 && <p className="muted">Todavía no hay diagramas guardados para este repositorio.</p>}
+      {list.length === 0 && <p className="muted">{t("Todavía no hay diagramas guardados para este repositorio.")}</p>}
       {list.map((m) => (
         <div key={m.id} className={`dg-lib-row${snap?.id === m.id ? " active" : ""}`}>
           {renaming?.id === m.id ? (
-            <input autoFocus value={renaming.title} aria-label="Título" onChange={(e) => setRenaming({ id: m.id, title: e.target.value })} onKeyDown={(e) => { if (e.key === "Escape") setRenaming(null); if (e.key === "Enter") void window.mate.diagramRename(root, m.id, renaming.title).then(() => { setRenaming(null); void refreshList(m.id); }); }} />
+            <input autoFocus value={renaming.title} aria-label={t("Título")} onChange={(e) => setRenaming({ id: m.id, title: e.target.value })} onKeyDown={(e) => { if (e.key === "Escape") setRenaming(null); if (e.key === "Enter") void window.mate.diagramRename(root, m.id, renaming.title).then(() => { setRenaming(null); void refreshList(m.id); }); }} />
           ) : (
             <button className="linklike" onClick={() => void loadDiagram(m.id)}>{m.title}</button>
           )}
-          <span className="muted small">{m.view === "code" ? "Código" : "Arquitectura"} · {m.nodes} nodos · {new Date(m.createdAt).toLocaleString()}{m.partial ? " · parcial" : ""}</span>
-          <button className="tool-badge" onClick={() => setRenaming({ id: m.id, title: m.title })}>Renombrar</button>
-          <button className="tool-badge" onClick={() => void window.mate.diagramDelete(root, m.id).then((l) => { setList(l); if (snap?.id === m.id) { curId.current = null; setCur(null); void refreshList(l[0]?.id); } })}>Borrar</button>
+          <span className="muted small">{m.view === "code" ? t("Código") : t("Arquitectura")} · {t("{n} nodos", { n: m.nodes })} · {new Date(m.createdAt).toLocaleString()}{m.partial ? ` · ${t("parcial")}` : ""}</span>
+          <button className="tool-badge" onClick={() => setRenaming({ id: m.id, title: m.title })}>{t("Renombrar")}</button>
+          <button className="tool-badge" onClick={() => void window.mate.diagramDelete(root, m.id).then((l) => { setList(l); if (snap?.id === m.id) { curId.current = null; setCur(null); void refreshList(l[0]?.id); } })}>{t("Borrar")}</button>
         </div>
       ))}
     </div>
@@ -306,14 +310,14 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
 
   const progress = busy && (
     <div className="notice dg-progress" role="status" aria-live="polite">
-      <strong>{STAGE[busy.stage]}…</strong> {busy.message}
+      <strong>{t(STAGE[busy.stage])}…</strong> {busy.message}
       {Object.keys(busy.counts).length > 0 && <span className="muted"> · {Object.entries(busy.counts).map(([k, v]) => `${k}: ${v}`).join(" · ")}</span>}
-      {busy.ai && <div className="muted small">Se usa tu CLI de Claude (proveedor externo, solo lectura): las líneas citadas pueden salir de tu máquina. El diagrama estático no cambia.</div>}
+      {busy.ai && <div className="muted small">{t("Se usa tu CLI de Claude (proveedor externo, solo lectura): las líneas citadas pueden salir de tu máquina. El diagrama estático no cambia.")}</div>}
     </div>
   );
   const errBox = error && (
     <div className="notice dg-error" role="alert">
-      {error} <button className="tool-badge" onClick={() => setError(null)}>Cerrar</button>
+      {error} <button className="tool-badge" onClick={() => setError(null)}>{t("Cerrar")}</button>
     </div>
   );
 
@@ -321,18 +325,18 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
   if (!snap) {
     return (
       <div className="detail dg-page">
-        <h1>Diagramas</h1>
+        <h1>{t("Diagramas")}</h1>
         {toolbar}
         {library}
         {errBox}
         {progress}
         {!busy && (
           <div className="dg-empty">
-            <h2>Entendé cómo se conecta este repositorio</h2>
-            <p className="muted">Elegí una vista y un alcance, y generá el mapa a partir de los archivos reales. Cada elemento y cada flecha llevan las líneas que los sostienen; lo inferido se muestra discontinuo y con etiqueta. El análisis no usa IA ni ejecuta código del repo.</p>
+            <h2>{t("Entendé cómo se conecta este repositorio")}</h2>
+            <p className="muted">{t("Elegí una vista y un alcance, y generá el mapa a partir de los archivos reales. Cada elemento y cada flecha llevan las líneas que los sostienen; lo inferido se muestra discontinuo y con etiqueta. El análisis no usa IA ni ejecuta código del repo.")}</p>
             <ul className="muted small">
-              <li><strong>Código</strong>: módulos (o clases, funciones, componentes y rutas), imports, inyección y llamadas resolubles en JavaScript/TypeScript.</li>
-              <li><strong>Arquitectura</strong>: apps y paquetes (package.json), Dockerfile, Compose, clientes importados y menciones en README/docs.</li>
+              <li><strong>{t("Código")}</strong>: {t("módulos (o clases, funciones, componentes y rutas), imports, inyección y llamadas resolubles en JavaScript/TypeScript.")}</li>
+              <li><strong>{t("Arquitectura")}</strong>: {t("apps y paquetes (package.json), Dockerfile, Compose, clientes importados y menciones en README/docs.")}</li>
             </ul>
           </div>
         )}
@@ -350,8 +354,8 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
         <div>
           <h1 className="dg-title">{snap.title}</h1>
           <div className="muted small">
-            {snap.branch ?? "sin rama"}{snap.headCommit ? ` @ ${snap.headCommit.slice(0, 7)}` : ""}{snap.dirty ? " (con cambios sin commit)" : ""} · alcance: {snap.scope.length ? snap.scope.join(", ") : "todo el repositorio"} · {new Date(snap.createdAt).toLocaleString()} ·{" "}
-            {stale.stale ? <span className="g-warn">desactualizado</span> : <span className="g-ok">al día</span>}{snap.coverage.partial ? <span className="g-warn"> · parcial</span> : null}
+            {snap.branch ?? t("sin rama")}{snap.headCommit ? ` @ ${snap.headCommit.slice(0, 7)}` : ""}{snap.dirty ? ` ${t("(con cambios sin commit)")}` : ""} · {t("alcance: {scope}", { scope: snap.scope.length ? snap.scope.join(", ") : t("todo el repositorio") })} · {new Date(snap.createdAt).toLocaleString()} ·{" "}
+            {stale.stale ? <span className="g-warn">{t("desactualizado")}</span> : <span className="g-ok">{t("al día")}</span>}{snap.coverage.partial ? <span className="g-warn"> · {t("parcial")}</span> : null}
           </div>
         </div>
       </div>
@@ -361,43 +365,43 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
       {progress}
       {stale.stale && !busy && (
         <div className="notice dg-stale">
-          Desactualizado: {stale.reasons.join(", ")}. {stale.modified.length + stale.added.length + stale.removed.length > 0 && <span className="muted small">({[...stale.modified, ...stale.added, ...stale.removed].slice(0, 3).join(", ")}…)</span>}{" "}
-          <button className="tool-badge" onClick={() => void generate(snap.id)}>Actualizar ahora</button>
+          {t("Desactualizado: {reasons}.", { reasons: stale.reasons.join(", ") })} {stale.modified.length + stale.added.length + stale.removed.length > 0 && <span className="muted small">({[...stale.modified, ...stale.added, ...stale.removed].slice(0, 3).join(", ")}…)</span>}{" "}
+          <button className="tool-badge" onClick={() => void generate(snap.id)}>{t("Actualizar ahora")}</button>
         </div>
       )}
       {snap.coverage.partial && (
         <div className="notice dg-partial">
-          Resultado parcial. {snap.coverage.warnings.find((w) => /límite|cambiaron/.test(w))} Acotá el alcance a una aplicación o carpeta.
+          {t("Resultado parcial.")} {snap.coverage.warnings.find((w) => /límite|cambiaron|limit|changed/.test(w))} {t("Acotá el alcance a una aplicación o carpeta.")}
         </div>
       )}
       <div className="dg-bar2">
-        <span className="muted small">Mostrar:</span>
-        {ALL_A.map((a) => <button key={a} className={`tool-badge${pres.filters.assertions.includes(a) ? " tool-agent" : ""}`} aria-pressed={pres.filters.assertions.includes(a)} title={ASSERT_HELP[a]} onClick={() => setAssert(a)}>{GLYPH[a]} {ASSERT_LABEL[a]}</button>)}
-        <span className="muted small">Origen:</span>
-        {ALL_B.map((b) => <button key={b} className={`tool-badge${pres.filters.bases.includes(b) ? " tool-agent" : ""}`} aria-pressed={pres.filters.bases.includes(b)} onClick={() => setBasis(b)}>{BASIS_LABEL[b]}</button>)}
+        <span className="muted small">{t("Mostrar:")}</span>
+        {ALL_A.map((a) => <button key={a} className={`tool-badge${pres.filters.assertions.includes(a) ? " tool-agent" : ""}`} aria-pressed={pres.filters.assertions.includes(a)} title={t(ASSERT_HELP[a])} onClick={() => setAssert(a)}>{GLYPH[a]} {t(ASSERT_LABEL[a])}</button>)}
+        <span className="muted small">{t("Origen:")}</span>
+        {ALL_B.map((b) => <button key={b} className={`tool-badge${pres.filters.bases.includes(b) ? " tool-agent" : ""}`} aria-pressed={pres.filters.bases.includes(b)} onClick={() => setBasis(b)}>{t(BASIS_LABEL[b])}</button>)}
         {kindsAll.length > 1 && (
-          <details className="dg-kinds"><summary className="tool-badge">Tipos</summary>
+          <details className="dg-kinds"><summary className="tool-badge">{t("Tipos")}</summary>
             <div className="card">{kindsAll.map((k) => <label key={k}><input type="checkbox" checked={!pres.filters.kinds.includes(k)} onChange={() => setKindHidden(k)} /> {k}</label>)}</div>
           </details>
         )}
         <span className="grow" />
-        <label className="small"><input type="checkbox" checked={exportInferred} onChange={(e) => setExportInferred(e.target.checked)} /> incluir inferencias al exportar</label>
-        <button className="tool-badge" onClick={() => void exportAs("json")}>Exportar JSON</button>
-        <button className="tool-badge" onClick={() => void exportAs("mermaid")}>Exportar Mermaid</button>
-        <button className="tool-badge" onClick={() => void copyMermaid()}>Copiar Mermaid</button>
-        <button className="tool-badge" onClick={() => void explain()} disabled={!!busy} title="Usa tu CLI de Claude (proveedor externo) para explicar la responsabilidad de cada elemento citando evidencia">Explicar con IA</button>
-        <button className="tool-badge" onClick={() => setShowWarn((w) => !w)}>Cobertura{snap.coverage.warnings.length ? ` (${snap.coverage.warnings.length})` : ""}</button>
+        <label className="small"><input type="checkbox" checked={exportInferred} onChange={(e) => setExportInferred(e.target.checked)} /> {t("incluir inferencias al exportar")}</label>
+        <button className="tool-badge" onClick={() => void exportAs("json")}>{t("Exportar JSON")}</button>
+        <button className="tool-badge" onClick={() => void exportAs("mermaid")}>{t("Exportar Mermaid")}</button>
+        <button className="tool-badge" onClick={() => void copyMermaid()}>{t("Copiar Mermaid")}</button>
+        <button className="tool-badge" onClick={() => void explain()} disabled={!!busy} title={t("Usa tu CLI de Claude (proveedor externo) para explicar la responsabilidad de cada elemento citando evidencia")}>{t("Explicar con IA")}</button>
+        <button className="tool-badge" onClick={() => setShowWarn((w) => !w)}>{t("Cobertura")}{snap.coverage.warnings.length ? ` (${snap.coverage.warnings.length})` : ""}</button>
       </div>
       {showWarn && (
         <div className="card dg-cov">
-          <div className="small">{snap.coverage.analyzedFiles} analizados · {snap.coverage.scannedFiles} vistos · {snap.coverage.skippedFiles} omitidos · {snap.coverage.unsupportedFiles} sin adaptador</div>
+          <div className="small">{t("{analyzed} analizados · {scanned} vistos · {skipped} omitidos · {unsupported} sin adaptador", { analyzed: snap.coverage.analyzedFiles, scanned: snap.coverage.scannedFiles, skipped: snap.coverage.skippedFiles, unsupported: snap.coverage.unsupportedFiles })}</div>
           <ul className="small">{snap.coverage.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
         </div>
       )}
       <div className="dg-main">
-        <div className="dg-canvas" aria-label="Mapa">
+        <div className="dg-canvas" aria-label={t("Mapa")}>
           {visible && visible.nodes.length === 0 ? (
-            <p className="muted pad-page">Los filtros actuales ocultan todo. Activá «comprobado» o «declarado», o más orígenes.</p>
+            <p className="muted pad-page">{t("Los filtros actuales ocultan todo. Activá «comprobado» o «declarado», o más orígenes.")}</p>
           ) : (
             <ReactFlowProvider>
               <ReactFlow
@@ -425,21 +429,21 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
               </ReactFlow>
             </ReactFlowProvider>
           )}
-          <div className="dg-legend small" aria-label="Leyenda">
-            <span>{GLYPH.static} comprobado (trazo continuo)</span> <span>{GLYPH.declared} declarado</span> <span>{GLYPH.inferred} inferido (trazo discontinuo)</span> <span className="muted">· doble clic en un grupo: expandir/contraer</span>
+          <div className="dg-legend small" aria-label={t("Leyenda")}>
+            <span>{GLYPH.static} {t("comprobado (trazo continuo)")}</span> <span>{GLYPH.declared} {t("declarado")}</span> <span>{GLYPH.inferred} {t("inferido (trazo discontinuo)")}</span> <span className="muted">· {t("doble clic en un grupo: expandir/contraer")}</span>
           </div>
         </div>
-        <aside className="dg-inspector" aria-label="Detalle">
+        <aside className="dg-inspector" aria-label={t("Detalle")}>
           {pending && (
             <div className="notice">
               {pending.why}
               <div className="dg-actions">
-                <button className="tool-badge" onClick={() => void open(pending.evidence, true)}>Abrir de todos modos</button>
-                <button className="tool-badge" onClick={() => { setPending(null); void generate(snap.id); }}>Actualizar diagrama</button>
+                <button className="tool-badge" onClick={() => void open(pending.evidence, true)}>{t("Abrir de todos modos")}</button>
+                <button className="tool-badge" onClick={() => { setPending(null); void generate(snap.id); }}>{t("Actualizar diagrama")}</button>
               </div>
             </div>
           )}
-          {!selNode && !selEdge && <p className="muted">Seleccioná un nodo o una flecha para ver qué es, de dónde sale y abrir sus fuentes.</p>}
+          {!selNode && !selEdge && <p className="muted">{t("Seleccioná un nodo o una flecha para ver qué es, de dónde sale y abrir sus fuentes.")}</p>}
           {selNode && <NodeInspector snap={snap} node={selNode} edges={snap.edges} collapsed={pres.collapsed.includes(selNode.id)} members={visible?.childCount.get(selNode.id) ?? 0} onToggle={() => toggle(selNode.id)} onOpen={open} onSelect={(id) => setSel({ type: "node", id })} />}
           {selEdge && <EdgeInspector snap={snap} edge={selEdge} onOpen={open} onSelect={(id) => setSel({ type: "node", id })} />}
         </aside>
@@ -449,8 +453,8 @@ export function DiagramsView({ root, onOpenFile }: { root: string; onOpenFile: (
 }
 
 function Tag({ a }: { a: Assertion | null }) {
-  if (!a) return <span className="dg-chip">agrupada</span>;
-  return <span className={`dg-chip dg-chip-${a}`} title={ASSERT_HELP[a]}>{GLYPH[a]} {ASSERT_LABEL[a]}</span>;
+  if (!a) return <span className="dg-chip">{t("agrupada")}</span>;
+  return <span className={`dg-chip dg-chip-${a}`} title={t(ASSERT_HELP[a])}>{GLYPH[a]} {t(ASSERT_LABEL[a])}</span>;
 }
 
 function EvList({ snap, ids, onOpen }: { snap: DiagramSnapshot; ids: string[]; onOpen: (e: Evidence) => void }) {
@@ -461,8 +465,8 @@ function EvList({ snap, ids, onOpen }: { snap: DiagramSnapshot; ids: string[]; o
         if (!e) return null;
         return (
           <li key={id}>
-            <button className="linklike mono" onClick={() => onOpen(e)} title="Abrir en el editor">{e.relativePath}:{e.startLine}{e.endLine > e.startLine ? `-${e.endLine}` : ""}</button>
-            <div className="muted small">{BASIS_LABEL[e.basis]} · regla {e.ruleId} · {e.extractor}</div>
+            <button className="linklike mono" onClick={() => onOpen(e)} title={t("Abrir en el editor")}>{e.relativePath}:{e.startLine}{e.endLine > e.startLine ? `-${e.endLine}` : ""}</button>
+            <div className="muted small">{t(BASIS_LABEL[e.basis])} · {t("regla {rule}", { rule: e.ruleId })} · {e.extractor}</div>
           </li>
         );
       })}
@@ -478,14 +482,14 @@ function NodeInspector({ snap, node, edges, collapsed, members, onToggle, onOpen
     <div>
       <h3>{node.label}</h3>
       <div><span className="dg-chip">{node.kind}</span> <Tag a={node.assertion} /></div>
-      {node.summary && <p>{node.summary}{node.summarySource === "ai" && <span className="dg-chip dg-chip-ai" title="Explicación escrita por el proveedor de IA a partir de las líneas citadas; no cambia lo comprobado."> IA</span>}</p>}
-      {node.inferenceReason && <p className="notice small"><strong>Por qué es una inferencia:</strong> {node.inferenceReason}</p>}
-      {members > 0 && <button className="tool-badge" onClick={onToggle}>{collapsed ? `Expandir (${members})` : "Contraer"}</button>}
-      <h4>Fuentes</h4>
-      {node.evidenceIds.length ? <EvList snap={snap} ids={node.evidenceIds} onOpen={onOpen} /> : <p className="muted small">Agrupación por carpeta: no tiene fuente propia.</p>}
-      <h4>Salientes ({out.length})</h4>
+      {node.summary && <p>{node.summary}{node.summarySource === "ai" && <span className="dg-chip dg-chip-ai" title={t("Explicación escrita por el proveedor de IA a partir de las líneas citadas; no cambia lo comprobado.")}> {t("IA")}</span>}</p>}
+      {node.inferenceReason && <p className="notice small"><strong>{t("Por qué es una inferencia:")}</strong> {node.inferenceReason}</p>}
+      {members > 0 && <button className="tool-badge" onClick={onToggle}>{collapsed ? t("Expandir ({n})", { n: members }) : t("Contraer")}</button>}
+      <h4>{t("Fuentes")}</h4>
+      {node.evidenceIds.length ? <EvList snap={snap} ids={node.evidenceIds} onOpen={onOpen} /> : <p className="muted small">{t("Agrupación por carpeta: no tiene fuente propia.")}</p>}
+      <h4>{t("Salientes ({n})", { n: out.length })}</h4>
       <ul className="dg-rel">{out.slice(0, 40).map((e) => <li key={e.id}><span className="muted">{e.label}</span> <button className="linklike" onClick={() => onSelect(e.target)}>{name(e.target)}</button> <Tag a={e.assertion} /></li>)}</ul>
-      <h4>Entrantes ({inn.length})</h4>
+      <h4>{t("Entrantes ({n})", { n: inn.length })}</h4>
       <ul className="dg-rel">{inn.slice(0, 40).map((e) => <li key={e.id}><button className="linklike" onClick={() => onSelect(e.source)}>{name(e.source)}</button> <span className="muted">{e.label}</span> <Tag a={e.assertion} /></li>)}</ul>
     </div>
   );
@@ -494,21 +498,21 @@ function NodeInspector({ snap, node, edges, collapsed, members, onToggle, onOpen
 function EdgeInspector({ snap, edge, onOpen, onSelect }: { snap: DiagramSnapshot; edge: VEdge; onOpen: (e: Evidence) => void; onSelect: (id: string) => void }) {
   const name = (id: string) => snap.nodes.find((n) => n.id === id)?.label ?? id;
   const MEANING: Record<string, string> = {
-    imports: "El archivo importa a otro en tiempo de ejecución. Un import no prueba que se llame a nada de lo importado.",
-    "imports-type": "Importa solo tipos: se borra al compilar, no hay dependencia de ejecución.",
-    reexports: "Reexporta lo que declara otro archivo (barrel).",
-    injects: "El constructor recibe una instancia de esa clase por su tipo. No se resuelven interfaces ni tokens.",
-    calls: "Hay una llamada a una función o método cuyo destino se resolvió estáticamente.",
-    instantiates: "Crea una instancia con new.",
-    renders: "Un componente usa a otro en su JSX.",
-    "routes-to": "Una ruta registrada apunta a este manejador.",
-    registers: "Registra una ruta cuyo manejador está en otro archivo.",
-    uses: "Importa un cliente conocido. Muestra que el código incluye el cliente; no dice con qué propósito ni qué datos mueve.",
-    "depends-on": "Declara la dependencia en package.json; no prueba que se use.",
-    "starts-after": "depends_on de Compose: orden de arranque. No es una llamada HTTP ni prueba comunicación.",
-    builds: "El servicio se construye desde ese contexto.",
-    packages: "Empaqueta esa aplicación en una imagen.",
-    grouped: "Varias relaciones entre los mismos grupos: cada una conserva su propia evidencia (abajo).",
+    imports: t("El archivo importa a otro en tiempo de ejecución. Un import no prueba que se llame a nada de lo importado."),
+    "imports-type": t("Importa solo tipos: se borra al compilar, no hay dependencia de ejecución."),
+    reexports: t("Reexporta lo que declara otro archivo (barrel)."),
+    injects: t("El constructor recibe una instancia de esa clase por su tipo. No se resuelven interfaces ni tokens."),
+    calls: t("Hay una llamada a una función o método cuyo destino se resolvió estáticamente."),
+    instantiates: t("Crea una instancia con new."),
+    renders: t("Un componente usa a otro en su JSX."),
+    "routes-to": t("Una ruta registrada apunta a este manejador."),
+    registers: t("Registra una ruta cuyo manejador está en otro archivo."),
+    uses: t("Importa un cliente conocido. Muestra que el código incluye el cliente; no dice con qué propósito ni qué datos mueve."),
+    "depends-on": t("Declara la dependencia en package.json; no prueba que se use."),
+    "starts-after": t("depends_on de Compose: orden de arranque. No es una llamada HTTP ni prueba comunicación."),
+    builds: t("El servicio se construye desde ese contexto."),
+    packages: t("Empaqueta esa aplicación en una imagen."),
+    grouped: t("Varias relaciones entre los mismos grupos: cada una conserva su propia evidencia (abajo)."),
   };
   return (
     <div>
@@ -519,7 +523,7 @@ function EdgeInspector({ snap, edge, onOpen, onSelect }: { snap: DiagramSnapshot
       {edge.members.map((m) => (
         <div key={m.id} className="dg-edge-member">
           {edge.members.length > 1 && <div><strong>{name(m.source)}</strong> → <strong>{name(m.target)}</strong> · {m.label} <Tag a={m.assertion} /></div>}
-          {m.inferenceReason && <p className="notice small"><strong>Por qué es una inferencia:</strong> {m.inferenceReason}</p>}
+          {m.inferenceReason && <p className="notice small"><strong>{t("Por qué es una inferencia:")}</strong> {m.inferenceReason}</p>}
           <EvList snap={snap} ids={m.evidenceIds} onOpen={onOpen} />
         </div>
       ))}

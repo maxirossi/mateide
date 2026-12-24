@@ -8,6 +8,8 @@ import { resolveRepoFile } from "./QuickOpen";
 import { acceptKeys, claudeAgentQuery, claudeAgentSuggestions, expandMention, LineTracker, rememberable, suggest, type SuggestContext, type Suggestion } from "./suggest";
 import { Dialog } from "./Dialog";
 import { formatQuote } from "./quote";
+import { t } from "../i18n/index.ts";
+import { rich } from "./Widgets";
 import { ContextMenu, type MenuItem } from "./Tabs";
 import { currentSkin, currentTheme, THEME_EVENT } from "./theme";
 
@@ -600,7 +602,7 @@ export const TerminalPanel = forwardRef<TerminalHandle, Props>(function Terminal
       } catch {
         /* not laid out yet: the ResizeObserver will fit it */
       }
-      if (opts?.restore) term.write(`${opts.restore}\r\n\x1b[90m── sesión anterior · nueva shell abajo ──\x1b[0m\r\n`);
+      if (opts?.restore) term.write(`${opts.restore}\r\n\x1b[90m── ${t("sesión anterior · nueva shell abajo")} ──\x1b[0m\r\n`);
 
       term.onResize(({ cols, rows }) => void window.mate.termResize(id, cols, rows));
       term.onData((d) => {
@@ -698,11 +700,11 @@ export const TerminalPanel = forwardRef<TerminalHandle, Props>(function Terminal
           x: ev.clientX,
           y: ev.clientY,
           items: [
-            ...(file && onOpenFileRef.current ? [{ label: `Ver archivo · ${file.split("/").pop()}`, onClick: () => onOpenFileRef.current?.(file) }] : []),
+            ...(file && onOpenFileRef.current ? [{ label: t("Ver archivo · {name}", { name: file.split("/").pop() ?? "" }), onClick: () => onOpenFileRef.current?.(file) }] : []),
             ...(oneLine(sel)
               ? [
                   {
-                    label: "Ejecutar comando",
+                    label: t("Ejecutar comando"),
                     // Pasted (so bracketed-paste is honoured) and then Enter: Claude runs a `! cmd` line, a shell runs the command.
                     onClick: () => {
                       term.paste(oneLine(sel));
@@ -712,21 +714,21 @@ export const TerminalPanel = forwardRef<TerminalHandle, Props>(function Terminal
                   },
                 ]
               : []),
-            { label: "Copiar", onClick: () => copySelection(id, sel), disabled: !sel },
-            ...(sel.trim() ? [{ label: "Citar", onClick: () => { quoteIntoRef.current(id, sel); } }] : []),
+            { label: t("Copiar"), onClick: () => copySelection(id, sel), disabled: !sel },
+            ...(sel.trim() ? [{ label: t("Citar"), onClick: () => { quoteIntoRef.current(id, sel); } }] : []),
             ...(sel.trim() && onAddNoteRef.current
               ? [
-                  { label: "Copiar y agregar a notas", onClick: () => copySelection(id, sel, true) },
-                  { label: "Agregar a notas", onClick: () => addSelectionNote(id, sel) },
+                  { label: t("Copiar y agregar a notas"), onClick: () => copySelection(id, sel, true) },
+                  { label: t("Agregar a notas"), onClick: () => addSelectionNote(id, sel) },
                 ]
               : []),
-            ...(onAddNoteRef.current ? [{ label: `${copyToNotes() ? "✓ " : ""}Guardar en notas al copiar`, onClick: () => setCopyToNotes(!copyToNotes()) }] : []),
-            { label: "Pegar", onClick: () => void navigator.clipboard.readText().then((t) => t && term.paste(t)) },
-            { label: "Seleccionar todo", onClick: () => term.selectAll() },
+            ...(onAddNoteRef.current ? [{ label: `${copyToNotes() ? "✓ " : ""}${t("Guardar en notas al copiar")}`, onClick: () => setCopyToNotes(!copyToNotes()) }] : []),
+            { label: t("Pegar"), onClick: () => void navigator.clipboard.readText().then((t) => t && term.paste(t)) },
+            { label: t("Seleccionar todo"), onClick: () => term.selectAll() },
             { label: "", separator: true },
-            { label: "Dividir terminal", onClick: () => splitRef.current() },
-            { label: "Cerrar esta terminal", onClick: () => requestCloseRef.current(id) },
-            { label: "Limpiar", onClick: () => term.clear() },
+            { label: t("Dividir terminal"), onClick: () => splitRef.current() },
+            { label: t("Cerrar esta terminal"), onClick: () => requestCloseRef.current(id) },
+            { label: t("Limpiar"), onClick: () => term.clear() },
           ],
         });
         // The "Abrir archivo" entry needs the repo index (cached after the first use), so the menu opens once it answers.
@@ -783,7 +785,7 @@ export const TerminalPanel = forwardRef<TerminalHandle, Props>(function Terminal
   requestCloseRef.current = async (id: string) => {
     const fg = await window.mate.termForeground(id);
     const tab = tabsRef.current.find((t) => t.id === id);
-    if (fg && !fg.isShell && !tab?.exited) setConfirmClose({ id, title: tab?.title ?? "terminal", process: fg.name || "un proceso" });
+    if (fg && !fg.isShell && !tab?.exited) setConfirmClose({ id, title: tab?.title ?? "terminal", process: fg.name || t("un proceso") });
     else closeTab(id);
   };
 
@@ -888,7 +890,8 @@ export const TerminalPanel = forwardRef<TerminalHandle, Props>(function Terminal
       if (ev.code === 0) {
         closeTab(ev.id, false); // `exit` closes the terminal, like VS Code
       } else {
-        inst.term.write(`\r\n\x1b[90m[El proceso terminó con código ${ev.code}${ev.signal ? ` (señal ${ev.signal})` : ""}]\x1b[0m\r\n`);
+        const ended = ev.signal ? t("El proceso terminó con código {code} (señal {signal})", { code: ev.code, signal: ev.signal }) : t("El proceso terminó con código {code}", { code: ev.code });
+        inst.term.write(`\r\n\x1b[90m[${ended}]\x1b[0m\r\n`);
         setTabs((cur) => cur.map((t) => (t.id === ev.id ? { ...t, exited: true } : t)));
       }
     });
@@ -1013,13 +1016,13 @@ export const TerminalPanel = forwardRef<TerminalHandle, Props>(function Terminal
     const first = (d: string) => d.split(/(?<=[.!?])\s/)[0].slice(0, 70);
     const agents = agentsRef.current;
     const items: MenuItem[] = [
-      { label: "Claude Code · sesión nueva", onClick: () => void create({ command: "claude", title: "claude" }) },
-      { label: "Claude Code · continuar la última conversación", onClick: () => void create({ command: "claude --continue", title: "claude" }) },
-      { label: "Claude Code · retomar una conversación…", onClick: () => void create({ command: "claude --resume", title: "claude" }) },
+      { label: t("Claude Code · sesión nueva"), onClick: () => void create({ command: "claude", title: "claude" }) },
+      { label: t("Claude Code · continuar la última conversación"), onClick: () => void create({ command: "claude --continue", title: "claude" }) },
+      { label: t("Claude Code · retomar una conversación…"), onClick: () => void create({ command: "claude --resume", title: "claude" }) },
       { label: "", separator: true },
       ...agents.filter((a) => SAFE_NAME.test(a.name)).map((a) => ({ label: `${a.name}${a.description ? ` — ${first(a.description)}` : ""}`, onClick: () => void create({ command: `claude --agent ${a.name}`, title: a.name }) })),
     ];
-    if (agents.length === 0) items.push({ label: "(este repo no define agentes)", disabled: true });
+    if (agents.length === 0) items.push({ label: t("(este repo no define agentes)"), disabled: true });
     setMenu({ x: Math.max(8, r.right - 360), y: r.top - Math.min(items.length * 28 + 12, 420), items });
   };
   const openAgents = (e: React.MouseEvent<HTMLButtonElement>) => openAgentsAt(e.currentTarget.getBoundingClientRect());
@@ -1049,7 +1052,7 @@ export const TerminalPanel = forwardRef<TerminalHandle, Props>(function Terminal
   }, []);
   return (
     <section ref={panelEl} className={`term-panel ${open ? "" : "hidden"} ${maximized ? "max" : ""} ${dock === "right" ? "dock-right" : ""}`} style={maximized ? undefined : dock === "right" ? { width } : { height }} aria-label="Terminal">
-      {!maximized && <div className="term-resizer" onMouseDown={startDrag} title={dock === "right" ? "Arrastrá para cambiar el ancho" : "Arrastrá para cambiar la altura"} />}
+      {!maximized && <div className="term-resizer" onMouseDown={startDrag} title={dock === "right" ? t("Arrastrá para cambiar el ancho") : t("Arrastrá para cambiar la altura")} />}
       <div className="term-head">
         <span className="term-title">Terminal</span>
         <div className="term-tabs" role="tablist">
@@ -1070,11 +1073,11 @@ export const TerminalPanel = forwardRef<TerminalHandle, Props>(function Terminal
               onDrop={(e) => { e.preventDefault(); if (dragGroup) moveGroup(dragGroup, g.id, overGroup?.id === g.id ? overGroup.after : false); setDragGroup(null); setOverGroup(null); }}
               onDragEnd={() => { setDragGroup(null); setOverGroup(null); }}
             >
-              {g.panes.map((t) => (
-                <div key={t.id} role="tab" aria-selected={t.id === active} className={`term-tab ${t.id === active ? "active" : t.group === activeTab?.group ? "in-group" : ""} ${t.exited ? "exited" : ""}`} onClick={() => setActive(t.id)} title={t.title}>
+              {g.panes.map((tab) => (
+                <div key={tab.id} role="tab" aria-selected={tab.id === active} className={`term-tab ${tab.id === active ? "active" : tab.group === activeTab?.group ? "in-group" : ""} ${tab.exited ? "exited" : ""}`} onClick={() => setActive(tab.id)} title={tab.title}>
                   <Icon icon={SquareTerminal} size={14} />
-                  <span className="term-tab-name">{t.title}</span>
-                  <button className="etab-close" style={{ opacity: 1 }} aria-label={`Cerrar terminal ${t.title}`} onClick={(e) => { e.stopPropagation(); closeTab(t.id); }}>
+                  <span className="term-tab-name">{tab.title}</span>
+                  <button className="etab-close" style={{ opacity: 1 }} aria-label={t("Cerrar terminal {title}", { title: tab.title })} onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}>
                     <Icon icon={X} size={13} />
                   </button>
                 </div>
@@ -1088,42 +1091,42 @@ export const TerminalPanel = forwardRef<TerminalHandle, Props>(function Terminal
             if (!tokens) return null;
             const pct = Math.min(100, Math.round((tokens / contextWindow(tokens)) * 100));
             return (
-              <button className={`term-ctx ctx-${contextTone(pct)}`} aria-label={`Contexto usado: ${pct}%`} title={`Contexto: ~${Math.round(tokens / 1000)}k de ${contextWindow(tokens) / 1000}k tokens (estimado). Clic para ver qué hacer.`} onClick={() => setCtxHelp((v) => !v)}>
+              <button className={`term-ctx ctx-${contextTone(pct)}`} aria-label={t("Contexto usado: {pct}%", { pct })} title={t("Contexto: ~{used}k de {total}k tokens (estimado). Clic para ver qué hacer.", { used: Math.round(tokens / 1000), total: contextWindow(tokens) / 1000 })} onClick={() => setCtxHelp((v) => !v)}>
                 ctx {pct}%
               </button>
             );
           })()}
-          <button className="icon-btn" aria-label="Nueva terminal" title="Nueva terminal (Ctrl+Alt+T, Ctrl+Shift+T o Ctrl+Shift+`)" onClick={() => void create()}><Icon icon={Plus} size={16} /></button>
-          <button className="icon-btn" aria-label={dock === "right" ? "Mover el panel abajo" : "Mover el panel a la derecha"} title={dock === "right" ? "Mover el panel abajo" : "Mover el panel a la derecha"} onClick={onDock}><Icon icon={dock === "right" ? PanelBottom : PanelRight} size={16} /></button>
-          <button className="icon-btn" aria-label="Dividir la terminal" title="Dividir la terminal (Ctrl+Shift+5)" disabled={!activeTab} onClick={() => splitRef.current()}><Icon icon={Columns2} size={16} /></button>
-          <button className="term-agent-btn" onClick={openAgents} title="Invocar un agente con Claude Code">
-            <Icon icon={Bot} size={16} /> Agente <Icon icon={ChevronDown} size={14} />
+          <button className="icon-btn" aria-label={t("Nueva terminal")} title={t("Nueva terminal (Ctrl+Alt+T, Ctrl+Shift+T o Ctrl+Shift+`)")} onClick={() => void create()}><Icon icon={Plus} size={16} /></button>
+          <button className="icon-btn" aria-label={dock === "right" ? t("Mover el panel abajo") : t("Mover el panel a la derecha")} title={dock === "right" ? t("Mover el panel abajo") : t("Mover el panel a la derecha")} onClick={onDock}><Icon icon={dock === "right" ? PanelBottom : PanelRight} size={16} /></button>
+          <button className="icon-btn" aria-label={t("Dividir la terminal")} title={t("Dividir la terminal (Ctrl+Shift+5)")} disabled={!activeTab} onClick={() => splitRef.current()}><Icon icon={Columns2} size={16} /></button>
+          <button className="term-agent-btn" onClick={openAgents} title={t("Invocar un agente con Claude Code")}>
+            <Icon icon={Bot} size={16} /> {t("Agente")} <Icon icon={ChevronDown} size={14} />
           </button>
-          <button className="icon-btn" aria-label="Terminar la terminal activa" title="Terminar la terminal activa" disabled={!activeTab} onClick={() => active && closeTab(active)}><Icon icon={Trash2} size={16} /></button>
-          <button className="icon-btn" aria-label={maximized ? "Restaurar el tamaño del panel" : "Maximizar el panel"} title={maximized ? "Restaurar" : "Maximizar"} onClick={onToggleMax}><Icon icon={maximized ? Minimize2 : Maximize2} size={16} /></button>
-          <button className="icon-btn" aria-label="Cerrar el panel (las terminales siguen activas)" title="Cerrar el panel (Ctrl+`)" onClick={onClose}><Icon icon={X} size={16} /></button>
+          <button className="icon-btn" aria-label={t("Terminar la terminal activa")} title={t("Terminar la terminal activa")} disabled={!activeTab} onClick={() => active && closeTab(active)}><Icon icon={Trash2} size={16} /></button>
+          <button className="icon-btn" aria-label={maximized ? t("Restaurar el tamaño del panel") : t("Maximizar el panel")} title={maximized ? t("Restaurar") : t("Maximizar")} onClick={onToggleMax}><Icon icon={maximized ? Minimize2 : Maximize2} size={16} /></button>
+          <button className="icon-btn" aria-label={t("Cerrar el panel (las terminales siguen activas)")} title={t("Cerrar el panel (Ctrl+`)")} onClick={onClose}><Icon icon={X} size={16} /></button>
         </div>
       </div>
       <div className="term-hosts" ref={hosts}>
         {ctxHelp && activeTab?.sessionId && contextOf?.[activeTab.sessionId] && (
-          <div className="term-ctx-help" role="dialog" aria-label="Ayuda sobre el contexto">
-            <strong>Contexto de esta conversación</strong>
-            <p>Verde: hasta 50% · naranja: 50–80% · rojo: desde 80%. Cuanto más lleno, más caro y menos preciso responde Claude.</p>
+          <div className="term-ctx-help" role="dialog" aria-label={t("Ayuda sobre el contexto")}>
+            <strong>{t("Contexto de esta conversación")}</strong>
+            <p>{t("Verde: hasta 50% · naranja: 50–80% · rojo: desde 80%. Cuanto más lleno, más caro y menos preciso responde Claude.")}</p>
             <ul>
-              <li><code>/compact</code> resume la conversación y libera espacio; podés agregar foco: <code>/compact conservá lo de la migración</code>.</li>
-              <li><code>/clear</code> empieza de cero en la misma terminal.</li>
-              <li><code>/context</code> muestra en qué se va el espacio.</li>
-              <li>Para tareas distintas, abrí una sesión nueva en otra tab.</li>
+              <li>{rich(t("{compact} resume la conversación y libera espacio; podés agregar foco: {example}."), { compact: <code>/compact</code>, example: <code>{t("/compact conservá lo de la migración")}</code> })}</li>
+              <li>{rich(t("{clear} empieza de cero en la misma terminal."), { clear: <code>/clear</code> })}</li>
+              <li>{rich(t("{context} muestra en qué se va el espacio."), { context: <code>/context</code> })}</li>
+              <li>{t("Para tareas distintas, abrí una sesión nueva en otra tab.")}</li>
             </ul>
             <div className="term-ctx-actions">
-              <button onClick={() => { void window.mate.termWrite(active, "/compact"); setCtxHelp(false); }}>Escribir /compact</button>
-              <button onClick={() => setCtxHelp(false)}>Cerrar</button>
+              <button onClick={() => { void window.mate.termWrite(active, "/compact"); setCtxHelp(false); }}>{t("Escribir /compact")}</button>
+              <button onClick={() => setCtxHelp(false)}>{t("Cerrar")}</button>
             </div>
-            <span className="muted small">Se escribe sin enviar: revisalo y apretá Enter. El porcentaje es una estimación (la ventana real no figura en el transcript).</span>
+            <span className="muted small">{t("Se escribe sin enviar: revisalo y apretá Enter. El porcentaje es una estimación (la ventana real no figura en el transcript).")}</span>
           </div>
         )}
         {popup && (
-          <ul className="sg-popup" role="listbox" aria-label="Sugerencias" style={{ left: popup.x, top: popup.y, maxHeight: popup.maxH }}>
+          <ul className="sg-popup" role="listbox" aria-label={t("Sugerencias")} style={{ left: popup.x, top: popup.y, maxHeight: popup.maxH }}>
             {popup.items.map((s, i) => (
               <li key={`${s.kind}:${s.label}:${i}`} role="option" aria-selected={i === popup.selected} className={`sg-item ${i === popup.selected ? "sel" : ""}`} ref={i === popup.selected ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined} onMouseDown={(e) => { e.preventDefault(); accept(i); }} onMouseEnter={() => setPopup((p) => (p ? { ...p, selected: i } : p))}>
                 <span className={`sg-kind sg-${s.kind}`}>{KIND_LABEL[s.kind]}</span>
@@ -1131,18 +1134,18 @@ export const TerminalPanel = forwardRef<TerminalHandle, Props>(function Terminal
                 <span className="sg-detail">{s.detail}</span>
               </li>
             ))}
-            <li className="sg-foot muted small">{popup.inClaude ? "↑↓ elegir · Tab o Enter insertan @agent-… · Esc cierra" : popup.mention ? "↑↓ elegir · Tab o Enter completan la línea · otro Enter la ejecuta · Esc cierra" : "↑↓ elegir · Tab aceptar · Esc cerrar"}</li>
+            <li className="sg-foot muted small">{popup.inClaude ? t("↑↓ elegir · Tab o Enter insertan @agent-… · Esc cierra") : popup.mention ? t("↑↓ elegir · Tab o Enter completan la línea · otro Enter la ejecuta · Esc cierra") : t("↑↓ elegir · Tab aceptar · Esc cerrar")}</li>
           </ul>
         )}
       </div>
       {confirmClose && (
-        <Dialog title="¿Cerrar esta terminal?" onClose={() => setConfirmClose(null)}>
+        <Dialog title={t("¿Cerrar esta terminal?")} onClose={() => setConfirmClose(null)}>
           <p>
-            Todavía está corriendo <span className="mono">{confirmClose.process}</span> en «{confirmClose.title}». Si la cerrás, se interrumpe.
+            {rich(t("Todavía está corriendo {process} en «{title}». Si la cerrás, se interrumpe."), { process: <span className="mono">{confirmClose.process}</span>, title: confirmClose.title })}
           </p>
           <div className="dialog-actions">
-            <button onClick={() => setConfirmClose(null)}>Cancelar</button>
-            <button className="primary" onClick={() => { const id = confirmClose.id; setConfirmClose(null); closeTab(id); }}>Cerrar igual</button>
+            <button onClick={() => setConfirmClose(null)}>{t("Cancelar")}</button>
+            <button className="primary" onClick={() => { const id = confirmClose.id; setConfirmClose(null); closeTab(id); }}>{t("Cerrar igual")}</button>
           </div>
         </Dialog>
       )}

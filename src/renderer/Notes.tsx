@@ -7,6 +7,7 @@ import { NoteItem } from "./NoteItem";
 import { deriveFromText, getNoteContext, noteSection } from "./noteContext";
 import { dropId, errText, filterBySource, matchesQuery, moveId, noteExcerpt, noteTitle, normalizeCapture, SOURCE_LABEL, sortNotes, withOrder, type NoteSort, type NoteSourceFilter } from "./notesLogic";
 import { pushToast } from "./Toasts";
+import { t } from "../i18n/index.ts";
 import { ContextMenu, type MenuItem } from "./Tabs";
 
 // "Notas": snippets and ideas for the open project. Notes belong to the repository (they are listed per repo root).
@@ -50,9 +51,9 @@ export async function addNote(root: string, branch: string, text: string, from: 
   try {
     const note = await saveNote(root, branch, clean, from);
     window.dispatchEvent(new Event(NOTES_EVENT));
-    pushToast({ title: "Nota guardada", body: noteTitle(note), tone: "ok", actions: [{ label: "Ver nota", run: () => requestOpenNote(note.id) }] });
+    pushToast({ title: t("Nota guardada"), body: noteTitle(note), tone: "ok", actions: [{ label: t("Ver nota"), run: () => requestOpenNote(note.id) }] });
   } catch (e) {
-    pushToast({ title: "No se pudo guardar la nota", body: errText(e, "Error al escribir en la base de datos."), tone: "warn", actions: [{ label: "Reintentar", run: () => void addNote(root, branch, clean, from) }] });
+    pushToast({ title: t("No se pudo guardar la nota"), body: errText(e, t("Error al escribir en la base de datos.")), tone: "warn", actions: [{ label: t("Reintentar"), run: () => void addNote(root, branch, clean, from) }] });
   }
 }
 
@@ -74,9 +75,9 @@ export function NotesCapture({ root, branch, onQuote }: { root: string; branch: 
   }, []);
   if (!menu) return null;
   const items: MenuItem[] = [
-    { label: "Agregar a notas", onClick: () => void addNote(root, branch, menu.text, { source: "pantalla" }) },
-    ...(onQuote ? [{ label: "Citar en la terminal", onClick: () => onQuote(menu.text) }] : []),
-    { label: "Copiar", onClick: () => void navigator.clipboard.writeText(menu.text) },
+    { label: t("Agregar a notas"), onClick: () => void addNote(root, branch, menu.text, { source: "pantalla" }) },
+    ...(onQuote ? [{ label: t("Citar en la terminal"), onClick: () => onQuote(menu.text) }] : []),
+    { label: t("Copiar"), onClick: () => void navigator.clipboard.writeText(menu.text) },
   ];
   return <ContextMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} />;
 }
@@ -138,7 +139,7 @@ export function NotesView({ root, branch }: { root: string; branch: string }) {
     let alive = true;
     window.mate.notesList(root, "").then(
       (l) => { if (alive) { setNotes(l); setLoadError(""); } },
-      (e) => { if (alive) setLoadError(errText(e, "No se pudieron leer las notas.")); },
+      (e) => { if (alive) setLoadError(errText(e, t("No se pudieron leer las notas."))); },
     );
     return () => { alive = false; };
   }, [root]);
@@ -210,7 +211,7 @@ export function NotesView({ root, branch }: { root: string; branch: string }) {
       setTick((t) => t + 1);
     } else {
       const n = await window.mate.notesUpdate(root, panel.id, { title: v.title, text });
-      if (!n) throw new Error("la base de datos no confirmó el cambio");
+      if (!n) throw new Error(t("la base de datos no confirmó el cambio"));
       setDirty(false);
       setNotes((cur) => (cur ?? []).map((x) => (x.id === n.id ? n : x)));
       if (n.isPrivate) setRevealed((m) => new Map(m).set(n.id, text));
@@ -226,7 +227,7 @@ export function NotesView({ root, branch }: { root: string; branch: string }) {
     try { ok = await window.mate.notesReorder(root, ids); } catch { ok = false; }
     if (!ok) {
       setNotes(before);
-      pushToast({ title: "No se pudo guardar el orden", body: "Se restauró el orden anterior.", tone: "warn" });
+      pushToast({ title: t("No se pudo guardar el orden"), body: t("Se restauró el orden anterior."), tone: "warn" });
     }
   };
   const ids = visible.map((n) => n.id);
@@ -242,7 +243,7 @@ export function NotesView({ root, branch }: { root: string; branch: string }) {
     try {
       await window.mate.notesDelete(root, n.id);
     } catch (e) {
-      pushToast({ title: "No se pudo eliminar la nota", body: errText(e, "Error al escribir en la base de datos."), tone: "warn" });
+      pushToast({ title: t("No se pudo eliminar la nota"), body: errText(e, t("Error al escribir en la base de datos.")), tone: "warn" });
       setDeleting(null);
       return;
     }
@@ -253,7 +254,7 @@ export function NotesView({ root, branch }: { root: string; branch: string }) {
 
   const togglePrivate = async (n: Note) => {
     const next = await window.mate.notesSetPrivate(root, n.id, !n.isPrivate).catch(() => null);
-    if (!next) return void pushToast({ title: "No se pudo cambiar la privacidad", tone: "warn" });
+    if (!next) return void pushToast({ title: t("No se pudo cambiar la privacidad"), tone: "warn" });
     hide(n.id);
     setNotes((cur) => (cur ?? []).map((x) => (x.id === next.id ? next : x)));
   };
@@ -261,59 +262,59 @@ export function NotesView({ root, branch }: { root: string; branch: string }) {
   const menuFor = (n: Note, x: number, y: number, el: HTMLElement) => {
     const i = ids.indexOf(n.id);
     const items: MenuItem[] = [
-      { label: "Editar nota", onClick: () => { focusBack.current = el; editNote(n); } },
-      { label: "Copiar contenido", onClick: () => void navigator.clipboard.writeText(n.text), disabled: n.isPrivate },
-      { label: n.isPrivate ? "Quitar privacidad" : "Marcar como privada", onClick: () => void togglePrivate(n) },
+      { label: t("Editar nota"), onClick: () => { focusBack.current = el; editNote(n); } },
+      { label: t("Copiar contenido"), onClick: () => void navigator.clipboard.writeText(n.text), disabled: n.isPrivate },
+      { label: n.isPrivate ? t("Quitar privacidad") : t("Marcar como privada"), onClick: () => void togglePrivate(n) },
       { label: "", separator: true },
-      { label: "Mover arriba", onClick: () => move(n, "up"), disabled: !canReorder || i <= 0 },
-      { label: "Mover abajo", onClick: () => move(n, "down"), disabled: !canReorder || i < 0 || i >= ids.length - 1 },
+      { label: t("Mover arriba"), onClick: () => move(n, "up"), disabled: !canReorder || i <= 0 },
+      { label: t("Mover abajo"), onClick: () => move(n, "down"), disabled: !canReorder || i < 0 || i >= ids.length - 1 },
       { label: "", separator: true },
-      { label: "Eliminar", onClick: () => setDeleting(n) },
+      { label: t("Eliminar"), onClick: () => setDeleting(n) },
     ];
     setMenu({ x, y, items });
   };
 
   const clearFilters = () => { setQuery(""); setSource("all"); };
   const total = all.length;
-  const reorderHint = prefs.sort !== "manual" ? "" : canReorder ? "Arrastrá desde el asa para reordenar." : "Limpiá la búsqueda y los filtros para reordenar.";
+  const reorderHint = prefs.sort !== "manual" ? "" : canReorder ? t("Arrastrá desde el asa para reordenar.") : t("Limpiá la búsqueda y los filtros para reordenar.");
 
   return (
     <div className="nt-page">
       <div className="nt-main" ref={mainRef}>
         <header className="nt-head">
           <div>
-            <h1>Notas {notes && <span className="nt-count" aria-label={`${total} notas`}>{total}</span>}</h1>
-            <p className="muted nt-sub">Fragmentos, ideas y decisiones de tu proyecto.</p>
+            <h1>{t("Notas")} {notes && <span className="nt-count" aria-label={t("{n} notas", { n: total })}>{total}</span>}</h1>
+            <p className="muted nt-sub">{t("Fragmentos, ideas y decisiones de tu proyecto.")}</p>
           </div>
-          <button type="button" className="nt-btn primary nt-new" onClick={(e) => newNote(e.currentTarget)}><Icon icon={Plus} size={16} /> Nueva nota</button>
+          <button type="button" className="nt-btn primary nt-new" onClick={(e) => newNote(e.currentTarget)}><Icon icon={Plus} size={16} /> {t("Nueva nota")}</button>
         </header>
 
         {loadError && (
           <div className="nt-banner" role="alert">
-            <span>No se pudieron leer las notas{notes ? " (se muestra lo último que se cargó)" : ""}: {loadError}</span>
-            <button type="button" className="nt-btn" onClick={() => setTick((t) => t + 1)}>Reintentar</button>
+            <span>{notes ? t("No se pudieron leer las notas (se muestra lo último que se cargó): {error}", { error: loadError }) : t("No se pudieron leer las notas: {error}", { error: loadError })}</span>
+            <button type="button" className="nt-btn" onClick={() => setTick((t) => t + 1)}>{t("Reintentar")}</button>
           </div>
         )}
 
-        {notes === null && !loadError && <p className="muted" role="status">Cargando notas…</p>}
+        {notes === null && !loadError && <p className="muted" role="status">{t("Cargando notas…")}</p>}
 
         {notes !== null && total === 0 && (
-          <section className="nt-empty" aria-label="Todavía no hay notas">
-            <h2>Tu próxima idea empieza acá.</h2>
-            <p className="muted">Guardá fragmentos de la terminal o escribí tus propias notas. Quedan vinculadas al proyecto para encontrarlas después.</p>
+          <section className="nt-empty" aria-label={t("Todavía no hay notas")}>
+            <h2>{t("Tu próxima idea empieza acá.")}</h2>
+            <p className="muted">{t("Guardá fragmentos de la terminal o escribí tus propias notas. Quedan vinculadas al proyecto para encontrarlas después.")}</p>
             <div className="nt-empty-grid">
               <div className="nt-empty-card">
-                <h3>Guardar desde la terminal</h3>
-                <p className="muted">Seleccioná un texto, hacé clic derecho y elegí “Agregar a notas”.</p>
-                <button type="button" className="nt-linkbtn" onClick={() => window.dispatchEvent(new Event(OPEN_TERMINAL_EVENT))}>Ir a Terminal</button>
+                <h3>{t("Guardar desde la terminal")}</h3>
+                <p className="muted">{t("Seleccioná un texto, hacé clic derecho y elegí “Agregar a notas”.")}</p>
+                <button type="button" className="nt-linkbtn" onClick={() => window.dispatchEvent(new Event(OPEN_TERMINAL_EVENT))}>{t("Ir a Terminal")}</button>
               </div>
               <div className="nt-empty-card">
-                <h3>Escribir una nota</h3>
-                <p className="muted">Anotá una idea, una decisión o algo para retomar después.</p>
-                <button type="button" className="nt-linkbtn" onClick={(e) => newNote(e.currentTarget)}>Crear nota</button>
+                <h3>{t("Escribir una nota")}</h3>
+                <p className="muted">{t("Anotá una idea, una decisión o algo para retomar después.")}</p>
+                <button type="button" className="nt-linkbtn" onClick={(e) => newNote(e.currentTarget)}>{t("Crear nota")}</button>
               </div>
             </div>
-            <p className="muted small">La rama, la fecha y el PR se agregan cuando están disponibles.</p>
+            <p className="muted small">{t("La rama, la fecha y el PR se agregan cuando están disponibles.")}</p>
           </section>
         )}
 
@@ -322,40 +323,40 @@ export function NotesView({ root, branch }: { root: string; branch: string }) {
             <div className="nt-toolbar" role="search">
               <label className="nt-search">
                 <Icon icon={Search} size={16} />
-                <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar en notas: título, texto, rama, PR, fecha…" aria-label="Buscar en notas" />
+                <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Buscar en notas: título, texto, rama, PR, fecha…")} aria-label={t("Buscar en notas")} />
               </label>
               {sourcesPresent.length > 1 && (
                 <label className="nt-select">
-                  <span>Origen</span>
+                  <span>{t("Origen")}</span>
                   <select value={source} onChange={(e) => setSource(e.target.value as NoteSourceFilter)}>
-                    <option value="all">Todos los orígenes</option>
-                    {sourcesPresent.map((s) => <option key={s} value={s}>{SOURCE_LABEL[s]}</option>)}
+                    <option value="all">{t("Todos los orígenes")}</option>
+                    {sourcesPresent.map((s) => <option key={s} value={s}>{t(SOURCE_LABEL[s])}</option>)}
                   </select>
                 </label>
               )}
               <label className="nt-select">
-                <span>Orden</span>
+                <span>{t("Orden")}</span>
                 <select value={prefs.sort} onChange={(e) => setPref({ sort: e.target.value as NoteSort })}>
-                  <option value="manual">Manual</option>
-                  <option value="new">Más recientes</option>
-                  <option value="old">Más antiguas</option>
+                  <option value="manual">{t("Manual")}</option>
+                  <option value="new">{t("Más recientes")}</option>
+                  <option value="old">{t("Más antiguas")}</option>
                 </select>
               </label>
-              <div className="nt-toggle" role="group" aria-label="Vista">
-                <button type="button" aria-pressed={prefs.view === "cards"} aria-label="Vista de tarjetas" title="Tarjetas" onClick={() => setPref({ view: "cards" })}><Icon icon={LayoutGrid} size={16} /></button>
-                <button type="button" aria-pressed={prefs.view === "list"} aria-label="Vista de lista" title="Lista" onClick={() => setPref({ view: "list" })}><Icon icon={List} size={16} /></button>
+              <div className="nt-toggle" role="group" aria-label={t("Vista")}>
+                <button type="button" aria-pressed={prefs.view === "cards"} aria-label={t("Vista de tarjetas")} title={t("Tarjetas")} onClick={() => setPref({ view: "cards" })}><Icon icon={LayoutGrid} size={16} /></button>
+                <button type="button" aria-pressed={prefs.view === "list"} aria-label={t("Vista de lista")} title={t("Lista")} onClick={() => setPref({ view: "list" })}><Icon icon={List} size={16} /></button>
               </div>
             </div>
             {reorderHint && <p className="nt-hint muted small">{reorderHint}</p>}
-            {hasFilters && visible.length > 0 && <p className="nt-hint muted small">{visible.length} de {total} nota{total === 1 ? "" : "s"}.</p>}
+            {hasFilters && visible.length > 0 && <p className="nt-hint muted small">{total === 1 ? t("{n} de {total} nota.", { n: visible.length, total }) : t("{n} de {total} notas.", { n: visible.length, total })}</p>}
 
             {visible.length === 0 ? (
               <div className="nt-nomatch" role="status">
-                <p>No encontramos notas con esos filtros.</p>
-                <button type="button" className="nt-btn" onClick={clearFilters}>Limpiar filtros</button>
+                <p>{t("No encontramos notas con esos filtros.")}</p>
+                <button type="button" className="nt-btn" onClick={clearFilters}>{t("Limpiar filtros")}</button>
               </div>
             ) : (
-              <ul className={`nt-grid nt-${prefs.view}-wrap`} aria-label="Notas">
+              <ul className={`nt-grid nt-${prefs.view}-wrap`} aria-label={t("Notas")}>
                 {visible.map((n) => (
                   <NoteItem
                     key={n.id}
@@ -379,7 +380,7 @@ export function NotesView({ root, branch }: { root: string; branch: string }) {
       </div>
 
       {panel && (panel.mode === "new" || current) && (
-        <aside className="nt-panel" aria-label="Detalle de la nota">
+        <aside className="nt-panel" aria-label={t("Detalle de la nota")}>
           {panel.mode === "new" ? (
             <NoteEditor key="new" mode="new" initial={{ title: "", text: "" }} onSave={saveEditor} onCancel={cancelEditor} onDirty={setDirty} saveRef={saveRef} />
           ) : panel.mode === "edit" && current ? (
@@ -393,20 +394,20 @@ export function NotesView({ root, branch }: { root: string; branch: string }) {
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
 
       {deleting && (
-        <ConfirmDialog title="Eliminar nota" confirmLabel="Eliminar" tone="danger" onConfirm={() => void confirmDelete()} onCancel={() => setDeleting(null)}>
+        <ConfirmDialog title={t("Eliminar nota")} confirmLabel={t("Eliminar")} tone="danger" onConfirm={() => void confirmDelete()} onCancel={() => setDeleting(null)}>
           <p><strong>{noteTitle(deleting)}</strong></p>
-          <p className="muted small nt-clip">{deleting.isPrivate ? "Nota privada." : noteExcerpt(deleting) || deleting.text}</p>
-          <p className="muted small">Esta acción no se puede deshacer.</p>
+          <p className="muted small nt-clip">{deleting.isPrivate ? t("Nota privada.") : noteExcerpt(deleting) || deleting.text}</p>
+          <p className="muted small">{t("Esta acción no se puede deshacer.")}</p>
         </ConfirmDialog>
       )}
 
       {leave && (
-        <Dialog title="Cambios sin guardar" onClose={() => setLeave(null)}>
-          <p>Tenés cambios sin guardar en esta nota.</p>
+        <Dialog title={t("Cambios sin guardar")} onClose={() => setLeave(null)}>
+          <p>{t("Tenés cambios sin guardar en esta nota.")}</p>
           <div className="nt-actions">
-            <button type="button" className="nt-btn primary" autoFocus onClick={() => void (async () => { const ok = await saveRef.current?.(); if (ok) { const p = leave.proceed; setLeave(null); p(); } else setLeave(null); })()}>Guardar</button>
-            <button type="button" className="nt-btn danger" onClick={() => { const p = leave.proceed; setDirty(false); setLeave(null); p(); }}>Descartar</button>
-            <button type="button" className="nt-btn" onClick={() => setLeave(null)}>Seguir editando</button>
+            <button type="button" className="nt-btn primary" autoFocus onClick={() => void (async () => { const ok = await saveRef.current?.(); if (ok) { const p = leave.proceed; setLeave(null); p(); } else setLeave(null); })()}>{t("Guardar")}</button>
+            <button type="button" className="nt-btn danger" onClick={() => { const p = leave.proceed; setDirty(false); setLeave(null); p(); }}>{t("Descartar")}</button>
+            <button type="button" className="nt-btn" onClick={() => setLeave(null)}>{t("Seguir editando")}</button>
           </div>
         </Dialog>
       )}

@@ -1,4 +1,5 @@
 import type { AttentionKind, AttentionStatus } from "../shared";
+import { t } from "../i18n/index.ts";
 
 // Decision Center contracts (FL-07).
 //
@@ -11,12 +12,12 @@ import type { AttentionKind, AttentionStatus } from "../shared";
 
 export type Priority = "urgent" | "high" | "normal" | "low";
 export const PRIORITIES: Priority[] = ["urgent", "high", "normal", "low"];
-export const PRIORITY_LABEL: Record<Priority, string> = { urgent: "Urgente", high: "Alta", normal: "Normal", low: "Baja" };
+export const PRIORITY_LABEL: Record<Priority, string> = { get urgent() { return t("Urgente"); }, get high() { return t("Alta"); }, get normal() { return t("Normal"); }, get low() { return t("Baja"); } };
 export const PRIORITY_RANK: Record<Priority, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 
 /** Derived working state. It is a presentation of independent properties, not a stored enum: that is what avoids invalid combinations. */
 export type WorkStatus = "pending" | "investigating" | "snoozed" | "draft" | "archived";
-export const WORK_LABEL: Record<WorkStatus, string> = { pending: "Pendiente", investigating: "Investigando", snoozed: "Pospuesta", draft: "Borrador preparado", archived: "Archivada" };
+export const WORK_LABEL: Record<WorkStatus, string> = { get pending() { return t("Pendiente"); }, get investigating() { return t("Investigando"); }, get snoozed() { return t("Pospuesta"); }, get draft() { return t("Borrador preparado"); }, get archived() { return t("Archivada"); } };
 
 export interface DecisionOption { label: string; description?: string }
 export interface DecisionQuestion { text: string; header?: string; multiSelect: boolean; options: DecisionOption[] }

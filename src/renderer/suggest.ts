@@ -1,4 +1,5 @@
 import type { NpmScript } from "../shared";
+import { t } from "../i18n/index.ts";
 
 // Command suggestions for the integrated terminal. Pure: given the line typed so far and what the app knows about the
 // repo (agents, npm scripts, branches, this session's history), it returns what to offer.
@@ -95,11 +96,11 @@ function claudeSuggestions(done: string[], cur: string, ctx: SuggestContext): Su
   if (prev === "--agent") {
     return match(ctx.agents, (a) => a.name, cur, true).map((a) => mk(a.name, cur, "agent", a.description.split(/(?<=[.!?])\s/)[0].slice(0, 110)));
   }
-  if (prev && CLAUDE_VALUES[prev]) return match(CLAUDE_VALUES[prev], (v) => v[0], cur).map(([v, d]) => mk(v, cur, "value", d));
+  if (prev && CLAUDE_VALUES[prev]) return match(CLAUDE_VALUES[prev], (v) => v[0], cur).map(([v, d]) => mk(v, cur, "value", t(d)));
   if (prev && ["--resume", "--add-dir", "--settings"].includes(prev)) return [];
   const used = new Set(done);
   if (cur !== "" && !cur.startsWith("-")) return [];
-  return match(CLAUDE_FLAGS.filter(([f]) => !used.has(f)), (f) => f[0], cur).map(([f, d]) => mk(f, cur, "option", d));
+  return match(CLAUDE_FLAGS.filter(([f]) => !used.has(f)), (f) => f[0], cur).map(([f, d]) => mk(f, cur, "option", t(d)));
 }
 
 const firstSentence = (d: string, n = 100) => (d.split(/(?<=[.!?])\s/)[0] ?? "").replace(/\s+/g, " ").slice(0, n);
@@ -114,8 +115,8 @@ function mentions(text: string, ctx: SuggestContext): Suggestion[] {
   const q = text.slice(1).replace(/^\//, "");
   const mk2 = (name: string, kind: SuggestKind, detail: string, insert: string, extra: Partial<Suggestion> = {}): Suggestion => ({ label: `@${name}`, insert, replaceLen: text.length, kind, detail, raw: true, mention: true, ...extra });
   const all: { name: string; s: Suggestion }[] = [];
-  for (const a of ctx.agents) all.push({ name: a.name, s: mk2(a.name, "agent", `Agente · ${firstSentence(a.description)}`, `@${a.name} `) });
-  for (const c of ctx.slash) all.push({ name: c.name, s: mk2(c.name, "slash", `Comando slash · ${firstSentence(c.description)}`, `@${c.name} `) });
+  for (const a of ctx.agents) all.push({ name: a.name, s: mk2(a.name, "agent", t("Agente · {description}", { description: firstSentence(a.description) }), `@${a.name} `) });
+  for (const c of ctx.slash) all.push({ name: c.name, s: mk2(c.name, "slash", t("Comando slash · {description}", { description: firstSentence(c.description) }), `@${c.name} `) });
   for (const k of ctx.skills) all.push({ name: k.name, s: mk2(k.name, "skill", `Skill · ${firstSentence(k.description)}`, `@${k.name} `) });
   for (const sc of ctx.scripts) all.push({ name: sc.name, s: mk2(sc.name, "script", `npm run · ${sc.command.slice(0, 80)}`, `@${sc.name} `) });
   const safe = all.filter((x) => /^[A-Za-z0-9 ._:/-]+$/.test(x.name)); // anything typed into the shell must be a plain word
@@ -137,7 +138,7 @@ export function claudeAgentSuggestions(query: string, ctx: SuggestContext): Sugg
   const safe = ctx.agents.filter((a) => /^[A-Za-z0-9._-]+$/.test(a.name));
   const starts = safe.filter((a) => a.name.toLowerCase().startsWith(q));
   const has = q ? safe.filter((a) => !a.name.toLowerCase().startsWith(q) && a.name.toLowerCase().includes(q)) : [];
-  return [...starts, ...has].slice(0, MAX_MENTIONS).map((a) => ({ label: `@agent-${a.name}`, insert: `@agent-${a.name} `, replaceLen: query.length + 2, kind: "agent" as const, detail: `Agente · ${firstSentence(a.description)}`, raw: true }));
+  return [...starts, ...has].slice(0, MAX_MENTIONS).map((a) => ({ label: `@agent-${a.name}`, insert: `@agent-${a.name} `, replaceLen: query.length + 2, kind: "agent" as const, detail: t("Agente · {description}", { description: firstSentence(a.description) }), raw: true }));
 }
 
 /** POSIX single-quote escaping: the text reaches the program exactly as typed (quotes, $, backticks, ! included). */
@@ -216,17 +217,17 @@ export function suggest(line: string, ctx: SuggestContext, opts: { force?: boole
 
   if (done.length === 0) {
     if (cur === "" && !opts.force) return [];
-    out.push(...match(TOP, (t) => t[0], cur).map(([n, d]) => mk(n, cur, "command", d)));
+    out.push(...match(TOP, (t) => t[0], cur).map(([n, d]) => mk(n, cur, "command", t(d))));
   } else {
     // "docker compose" is two words: treat the pair as the command
     const cmd = done[0];
     if (cmd === "claude") out.push(...claudeSuggestions(done, cur, ctx));
     else if (cmd === "npm") {
-      if (done.length === 1) out.push(...match(NPM_SUBS, (s) => s[0], cur).map(([n, d]) => mk(n, cur, "command", d)));
+      if (done.length === 1) out.push(...match(NPM_SUBS, (s) => s[0], cur).map(([n, d]) => mk(n, cur, "command", t(d))));
       else if ((done[1] === "run" || done[1] === "run-script") && done.length === 2) out.push(...match(ctx.scripts, (s) => s.name, cur, true).map((s) => mk(s.name, cur, "script", s.command.slice(0, 110))));
     } else if (cmd === "git") {
-      if (done.length === 1) out.push(...match(GIT_SUBS, (s) => s[0], cur).map(([n, d]) => mk(n, cur, "command", d)));
-      else if (GIT_BRANCH_SUBS.has(done[1]) && !cur.startsWith("-")) out.push(...match(ctx.branches, (b) => b, cur, true).slice(0, 30).map((b) => mk(b, cur, "branch", "rama")));
+      if (done.length === 1) out.push(...match(GIT_SUBS, (s) => s[0], cur).map(([n, d]) => mk(n, cur, "command", t(d))));
+      else if (GIT_BRANCH_SUBS.has(done[1]) && !cur.startsWith("-")) out.push(...match(ctx.branches, (b) => b, cur, true).slice(0, 30).map((b) => mk(b, cur, "branch", t("rama"))));
     }
   }
 
@@ -234,7 +235,7 @@ export function suggest(line: string, ctx: SuggestContext, opts: { force?: boole
   if (text.trim() && !endsWithSpace) {
     for (const h of ctx.history) {
       if (h.length > text.length && h.startsWith(text) && !out.some((o) => o.label === h)) {
-        out.push({ label: h, insert: h.slice(text.length), replaceLen: 0, kind: "history", detail: "historial de esta sesión" });
+        out.push({ label: h, insert: h.slice(text.length), replaceLen: 0, kind: "history", detail: t("historial de esta sesión") });
       }
     }
   }

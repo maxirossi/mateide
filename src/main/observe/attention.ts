@@ -2,6 +2,7 @@ import type { Attention, AttentionQuestion, AttentionStatus } from "../../shared
 import { clip } from "../transcript";
 import { detectQuestion, type QuestionConfig } from "./question";
 import { turnEnded, type AskRec, type ClosingRec, type FileAcc } from "./reduce";
+import { t as tr } from "../../i18n/index.ts";
 
 // From the facts the reducer kept (waiting tool calls with their results, the closing of the last assistant message, who wrote
 // what after it) to the requests for a person's attention. Pure. Three rules run through it:
@@ -54,25 +55,25 @@ function structured(i: AgentAttentionInput, a: AskRec, cfg: AttentionConfig): At
   let source: string;
   if (a.status === "resolved") {
     status = "resolved";
-    source = "Hay un resultado para la llamada a la herramienta (respondida).";
+    source = tr("Hay un resultado para la llamada a la herramienta (respondida).");
   } else if (a.status === "cancelled") {
     status = "cancelled";
-    source = "El resultado de la herramienta indica que no se respondió (cancelada o rechazada).";
+    source = tr("El resultado de la herramienta indica que no se respondió (cancelada o rechazada).");
   } else if (a.status === "unknown") {
     status = "unknown";
     closedAt = null;
-    source = "La llamada quedó antes de un salto en un transcript largo y no se vio su resultado: no se puede saber si sigue pendiente.";
+    source = tr("La llamada quedó antes de un salto en un transcript largo y no se vio su resultado: no se puede saber si sigue pendiente.");
   } else if (acc.humanSeq > a.seq) {
     status = "superseded";
     closedAt = acc.humanAt || null;
-    source = "Hay un mensaje del usuario posterior, sin resultado para esta llamada.";
+    source = tr("Hay un mensaje del usuario posterior, sin resultado para esta llamada.");
   } else if (acc.msgGen > a.gen) {
     status = "superseded";
     closedAt = acc.msgGenAt || null;
-    source = "El agente siguió con otro mensaje sin que se vea un resultado para esta llamada.";
+    source = tr("El agente siguió con otro mensaje sin que se vea un resultado para esta llamada.");
   } else {
     status = "pending";
-    source = approval ? `Llamada a ${a.tool} sin resultado: espera la aprobación de una persona.` : "Llamada a AskUserQuestion sin resultado: espera la respuesta de una persona.";
+    source = approval ? tr("Llamada a {tool} sin resultado: espera la aprobación de una persona.", { tool: a.tool }) : tr("Llamada a AskUserQuestion sin resultado: espera la respuesta de una persona.");
   }
   const id = shortId(`${i.sessionKey}|${i.agentId}|${a.id}`);
   return {
@@ -114,19 +115,19 @@ function freeText(i: AgentAttentionInput, cfg: AttentionConfig, c: ClosingRec | 
   let source: string;
   if (last) {
     status = "pending";
-    source = `Inferido del cierre del turno (${det.tags.join(", ")}); no hay mensajes posteriores.`;
+    source = tr("Inferido del cierre del turno ({v}); no hay mensajes posteriores.", { v: det.tags.join(", ") });
   } else if (acc.humanSeq > c.seq) {
     status = "resolved";
     closedAt = acc.humanAt || null;
-    source = "Hay un mensaje del usuario después de esa pregunta.";
+    source = tr("Hay un mensaje del usuario después de esa pregunta.");
   } else if (acc.interruptSeq > c.seq) {
     status = "cancelled";
     closedAt = acc.interruptedAt || null;
-    source = "El usuario interrumpió después de esa pregunta.";
+    source = tr("El usuario interrumpió después de esa pregunta.");
   } else {
     status = "superseded";
     closedAt = acc.msgGenAt || null;
-    source = "El agente siguió trabajando después, sin un mensaje del usuario.";
+    source = tr("El agente siguió trabajando después, sin un mensaje del usuario.");
   }
   const id = shortId(`${i.sessionKey}|${i.agentId}|${c.uuid || c.messageId || c.at}`);
   return {

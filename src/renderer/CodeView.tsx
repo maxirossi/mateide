@@ -17,6 +17,7 @@ import ini from "highlight.js/lib/languages/ini";
 import dockerfile from "highlight.js/lib/languages/dockerfile";
 import diff from "highlight.js/lib/languages/diff";
 import go from "highlight.js/lib/languages/go";
+import { t } from "../i18n/index.ts";
 
 // Read-only code view in the style of an editor: line numbers, syntax colours, no wrapping, horizontal scroll.
 // Colours come from CSS variables (VS Code Light+/Dark+ palettes), so the theme switch needs no re-render.
@@ -79,7 +80,7 @@ export function CodeView({ text, path, language, mark }: { text: string; path: s
     markRef.current?.scrollIntoView({ block: "center" });
   }, [mark?.start, mark?.end, text]);
   return (
-    <div className="code-view" role="region" aria-label={`Código de ${path}`}>
+    <div className="code-view" role="region" aria-label={t("Código de {path}", { path })}>
       <table>
         <tbody>
           {lines.map((html, i) => (

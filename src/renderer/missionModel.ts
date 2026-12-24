@@ -1,5 +1,6 @@
 import type { Attention, ExecState, ObservedAgent, ObservedSession } from "../shared";
 import { isPending } from "./attentionView";
+import { t } from "../i18n/index.ts";
 
 // The model behind Mission Control: counters, the attention list, the table of running work, the recent-activity feed and the
 // rule for "go to the terminal". Pure (no React, no IPC), so every rule can be tested. Nothing here reads a file, answers a
@@ -13,6 +14,8 @@ export const wsLabel = (s: ObservedSession): string => {
   if (!id) return "worktree desconocido";
   return id === "main" ? "principal" : base(s.worktreePath.value ?? id);
 };
+/** `wsLabel` values are compared and persisted: translate the two fixed ones only where they are shown. */
+export const wsText = (label: string): string => (label === "principal" ? t("principal") : label === "worktree desconocido" ? t("worktree desconocido") : label);
 export const wsId = (s: ObservedSession): string => s.worktreeId.value ?? "?";
 
 // ---------------- scope and indicators ----------------
@@ -230,22 +233,22 @@ const within = (child: string, parent: string) => child === parent || child.star
  */
 export function terminalAction(s: ObservedSession, inTerminal: readonly string[], opts: { takeOver?: boolean } = {}): TerminalAction {
   if (inTerminal.includes(s.id)) return { kind: "focus" };
-  if (!UUID.test(s.id)) return { kind: "none", reason: "El identificador de la sesión no es válido: no se puede retomar." };
-  if (s.worktreeId.value === null || s.worktreeId.provenance === "unknown") return { kind: "none", reason: "No se pudo verificar el worktree de la sesión: no se ofrece retomarla." };
+  if (!UUID.test(s.id)) return { kind: "none", reason: t("El identificador de la sesión no es válido: no se puede retomar.") };
+  if (s.worktreeId.value === null || s.worktreeId.provenance === "unknown") return { kind: "none", reason: t("No se pudo verificar el worktree de la sesión: no se ofrece retomarla.") };
   const wt = s.worktreePath.value, cwd = s.cwd.value;
-  if (!wt || !cwd) return { kind: "none", reason: "La sesión no registra su carpeta: no se puede validar dónde retomarla." };
-  if (!within(norm(cwd), norm(wt))) return { kind: "none", reason: "La sesión terminó en una carpeta fuera de su worktree: no se ofrece retomarla desde aquí." };
-  if (s.source.availability !== "available") return { kind: "none", reason: "El transcript de la sesión no está disponible ahora." };
+  if (!wt || !cwd) return { kind: "none", reason: t("La sesión no registra su carpeta: no se puede validar dónde retomarla.") };
+  if (!within(norm(cwd), norm(wt))) return { kind: "none", reason: t("La sesión terminó en una carpeta fuera de su worktree: no se ofrece retomarla desde aquí.") };
+  if (s.source.availability !== "available") return { kind: "none", reason: t("El transcript de la sesión no está disponible ahora.") };
   // `takeOver` is the explicit "Retomar tarea" button: a session that is live elsewhere is not refused, it asks first (two writers on one conversation).
-  const live = s.process.presence === "alive" ? `Claude sigue ejecutándose para esta sesión fuera de las terminales de la app${s.process.pid ? ` (pid ${s.process.pid})` : ""}.`
-    : s.state === "running" && s.process.presence !== "ended" ? "La sesión está escribiendo ahora, probablemente desde otra terminal." : null;
-  if (live && !opts.takeOver) return { kind: "none", reason: `${live} Retomarla abriría una segunda ejecución.` };
-  if (live) return { kind: "resume", cwd, command: `claude --resume ${s.id}`, warn: `${live} Retomarla abre una segunda ejecución sobre la misma conversación: si la otra sigue activa, las dos escribirían en ella. Cerrala antes si podés.` };
+  const live = s.process.presence === "alive" ? (s.process.pid ? t("Claude sigue ejecutándose para esta sesión fuera de las terminales de la app (pid {pid}).", { pid: s.process.pid }) : t("Claude sigue ejecutándose para esta sesión fuera de las terminales de la app."))
+    : s.state === "running" && s.process.presence !== "ended" ? t("La sesión está escribiendo ahora, probablemente desde otra terminal.") : null;
+  if (live && !opts.takeOver) return { kind: "none", reason: t("{live} Retomarla abriría una segunda ejecución.", { live }) };
+  if (live) return { kind: "resume", cwd, command: `claude --resume ${s.id}`, warn: t("{live} Retomarla abre una segunda ejecución sobre la misma conversación: si la otra sigue activa, las dos escribirían en ella. Cerrala antes si podés.", { live }) };
   return {
     kind: "resume",
     cwd,
     command: `claude --resume ${s.id}`,
-    warn: s.process.presence === "unknown" ? "No hay registro del proceso: si la sesión sigue abierta en otra terminal, retomarla abriría una segunda ejecución." : null,
+    warn: s.process.presence === "unknown" ? t("No hay registro del proceso: si la sesión sigue abierta en otra terminal, retomarla abriría una segunda ejecución.") : null,
   };
 }
 
@@ -262,15 +265,15 @@ export function historicalAction(h: { id: string; mtimeMs: number }, observed: r
   if (inTerminal.includes(h.id)) return { kind: "focus" };
   const seen = observed.find((s) => s.id === h.id);
   if (seen) return terminalAction(seen, inTerminal);
-  if (!UUID.test(h.id)) return { kind: "none", reason: "El identificador de la sesión no es válido: no se puede retomar." };
-  if (!root) return { kind: "none", reason: "No hay un proyecto abierto donde retomar la sesión." };
+  if (!UUID.test(h.id)) return { kind: "none", reason: t("El identificador de la sesión no es válido: no se puede retomar.") };
+  if (!root) return { kind: "none", reason: t("No hay un proyecto abierto donde retomar la sesión.") };
   const age = now - h.mtimeMs;
-  if (Number.isFinite(age) && age < HISTORICAL_LIVE_MS) return { kind: "none", reason: "El transcript se escribió hace instantes: la sesión puede seguir en ejecución en otra terminal. Retomarla abriría una segunda ejecución." };
+  if (Number.isFinite(age) && age < HISTORICAL_LIVE_MS) return { kind: "none", reason: t("El transcript se escribió hace instantes: la sesión puede seguir en ejecución en otra terminal. Retomarla abriría una segunda ejecución.") };
   return {
     kind: "resume",
     cwd: root,
     command: `claude --resume ${h.id}`,
-    warn: "Mate no está observando esta sesión, así que no puede verificar que haya terminado: si sigue abierta en otra terminal, retomarla abriría una segunda ejecución.",
+    warn: t("Mate no está observando esta sesión, así que no puede verificar que haya terminado: si sigue abierta en otra terminal, retomarla abriría una segunda ejecución."),
   };
 }
 
@@ -308,7 +311,7 @@ const GROUPABLE = new Set<FeedKind>(["agent-start", "agent-end", "session-new"])
 
 export const emptyFeed = (): FeedState => ({ root: null, epoch: 0, prev: null, events: [], since: Date.now() });
 
-const agentName = (a: ObservedAgent): string => (a.description || a.agentType.value || "agente").slice(0, 60);
+const agentName = (a: ObservedAgent): string => (a.description || a.agentType.value || t("agente")).slice(0, 60);
 const sessionName = (s: ObservedSession): string => (s.title || s.id.slice(0, 8)).slice(0, 60);
 
 /** The transitions between two observations of the same repo. Only what both snapshots verify; a removed session is not an event. */
@@ -319,26 +322,27 @@ export function diffSessions(prev: Map<string, ObservedSession>, next: ObservedS
     const old = prev.get(s.key);
     if (!old) {
       const fresh = s.startedAt !== null && now - s.startedAt < 120_000;
-      ev({ id: `session-new|${s.key}`, kind: "session-new", sessionKey: s.key, text: `${fresh ? "Sesión iniciada" : "Sesión en observación"}: ${sessionName(s)}`, plural: fresh ? "sesiones iniciadas" : "sesiones en observación", subjects: [sessionName(s)], tone: "run" });
+      ev({ id: `session-new|${s.key}`, kind: "session-new", sessionKey: s.key, text: fresh ? t("Sesión iniciada: {name}", { name: sessionName(s) }) : t("Sesión en observación: {name}", { name: sessionName(s) }), plural: fresh ? t("sesiones iniciadas") : t("sesiones en observación"), subjects: [sessionName(s)], tone: "run" });
     } else if (old !== s) {
       const before = new Map(old.agents.map((a) => [a.id, a]));
       for (const a of s.agents) {
         const p = before.get(a.id);
         if (!p) {
-          if (a.kind === "subagent") ev({ id: `agent-start|${s.key}|${a.id}`, kind: "agent-start", sessionKey: s.key, text: `Agente iniciado: ${agentName(a)}`, plural: "agentes iniciados", subjects: [agentName(a)], tone: "run" });
+          if (a.kind === "subagent") ev({ id: `agent-start|${s.key}|${a.id}`, kind: "agent-start", sessionKey: s.key, text: t("Agente iniciado: {name}", { name: agentName(a) }), plural: t("agentes iniciados"), subjects: [agentName(a)], tone: "run" });
         } else if (p.state === "running" && a.state !== "running") {
-          if (a.state === "failed") ev({ id: `agent-error|${s.key}|${a.id}`, kind: "agent-error", sessionKey: s.key, text: `Error en ${a.kind === "main" ? "la sesión" : "el agente"}: ${a.kind === "main" ? sessionName(s) : agentName(a)}`, subjects: [agentName(a)], tone: "err" });
-          else if (a.state === "completed" || a.state === "cancelled") ev({ id: `agent-end|${s.key}|${a.id}|${a.state}`, kind: "agent-end", sessionKey: s.key, text: `${a.kind === "main" ? "Sesión" : "Agente"} ${a.state === "completed" ? "terminó" : "cancelado"}: ${a.kind === "main" ? sessionName(s) : agentName(a)}`, plural: a.state === "completed" ? "agentes terminaron" : "agentes cancelados", subjects: [agentName(a)], tone: a.state === "completed" ? "ok" : "off" });
+          if (a.state === "failed") ev({ id: `agent-error|${s.key}|${a.id}`, kind: "agent-error", sessionKey: s.key, text: a.kind === "main" ? t("Error en la sesión: {name}", { name: sessionName(s) }) : t("Error en el agente: {name}", { name: agentName(a) }), subjects: [agentName(a)], tone: "err" });
+          else if (a.state === "completed" || a.state === "cancelled") ev({ id: `agent-end|${s.key}|${a.id}|${a.state}`, kind: "agent-end", sessionKey: s.key, text: a.kind === "main" ? (a.state === "completed" ? t("Sesión terminó: {name}", { name: sessionName(s) }) : t("Sesión cancelado: {name}", { name: sessionName(s) })) : a.state === "completed" ? t("Agente terminó: {name}", { name: agentName(a) }) : t("Agente cancelado: {name}", { name: agentName(a) }), plural: a.state === "completed" ? t("agentes terminaron") : t("agentes cancelados"), subjects: [agentName(a)], tone: a.state === "completed" ? "ok" : "off" });
         }
       }
-      if (old.state === "running" && s.state === "inactive") ev({ id: `session-idle|${s.key}|${now}`, kind: "session-idle", sessionKey: s.key, text: `Sesión sin actividad reciente: ${sessionName(s)}`, subjects: [sessionName(s)], tone: "warn" });
+      if (old.state === "running" && s.state === "inactive") ev({ id: `session-idle|${s.key}|${now}`, kind: "session-idle", sessionKey: s.key, text: t("Sesión sin actividad reciente: {name}", { name: sessionName(s) }), subjects: [sessionName(s)], tone: "warn" });
     }
     const wasPending = new Set((old?.attention ?? []).filter(isPending).map((a) => a.id));
     for (const a of s.attention) {
-      if (isPending(a) && !wasPending.has(a.id)) ev({ id: `attention-new|${a.id}`, kind: "attention-new", sessionKey: s.key, attentionId: a.id, text: `${a.confidence === "confirmed" ? "Nueva decisión pendiente" : "Posible pregunta"}: ${sessionName(s)}`, subjects: [sessionName(s)], tone: "att" });
+      if (isPending(a) && !wasPending.has(a.id)) ev({ id: `attention-new|${a.id}`, kind: "attention-new", sessionKey: s.key, attentionId: a.id, text: a.confidence === "confirmed" ? t("Nueva decisión pendiente: {name}", { name: sessionName(s) }) : t("Posible pregunta: {name}", { name: sessionName(s) }), subjects: [sessionName(s)], tone: "att" });
       else if (!isPending(a) && wasPending.has(a.id)) {
-        const how = a.status === "resolved" ? "respondida" : a.status === "cancelled" ? "cancelada" : a.status === "superseded" ? "reemplazada por actividad posterior" : "cerrada, estado desconocido";
-        ev({ id: `attention-closed|${a.id}|${a.status}`, kind: "attention-closed", sessionKey: s.key, attentionId: a.id, text: `Intervención ${how}: ${sessionName(s)}`, subjects: [sessionName(s)], tone: "ok" });
+        const name = sessionName(s);
+        const text = a.status === "resolved" ? t("Intervención respondida: {name}", { name }) : a.status === "cancelled" ? t("Intervención cancelada: {name}", { name }) : a.status === "superseded" ? t("Intervención reemplazada por actividad posterior: {name}", { name }) : t("Intervención cerrada, estado desconocido: {name}", { name });
+        ev({ id: `attention-closed|${a.id}|${a.status}`, kind: "attention-closed", sessionKey: s.key, attentionId: a.id, text, subjects: [sessionName(s)], tone: "ok" });
       }
     }
   }
@@ -373,7 +377,7 @@ export function feedStep(state: FeedState, input: { root: string | null; epoch: 
   if (epoch !== state.epoch && events.length > FEED_RESYNC_MAX) {
     const keep = events.filter((e) => e.kind === "attention-new" || e.kind === "attention-closed" || e.kind === "agent-error");
     const dropped = events.length - keep.length;
-    events = [...keep, { id: `resync|${epoch}`, at: now, kind: "resync", sessionKey: "", attentionId: null, text: `Se resincronizó la fuente: ${dropped} cambios no se detallan`, plural: null, subjects: [], count: 1, tone: "off" }];
+    events = [...keep, { id: `resync|${epoch}`, at: now, kind: "resync", sessionKey: "", attentionId: null, text: t("Se resincronizó la fuente: {n} cambios no se detallan", { n: dropped }), plural: null, subjects: [], count: 1, tone: "off" }];
   }
   return { ...state, epoch, prev: next, events: events.length ? pushEvents(state.events, events) : state.events };
 }

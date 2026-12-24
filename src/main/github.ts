@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, Notification } from "electron";
 import type { GithubEvent, GithubState, PrChecks, PrDecision, PrDetailResult, PrFileDiffResult, PrInfo } from "../shared";
+import { t } from "../i18n/index.ts";
 
 // Watches the user's pull requests through the `gh` CLI: one GraphQL call every POLL_MS, in the main process, whatever the
 // number of windows. The token never reaches the app: `gh` owns the login. What changed since the last poll becomes an event
@@ -49,7 +50,7 @@ function gh(args: string[], timeout: number = TIMEOUT_MS): Promise<{ ok: true; o
     const child = execFile("gh", args, { encoding: "utf8", timeout, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_PAGER: "cat", NO_COLOR: "1" } }, (error, stdout, stderr) => {
       if (!error) return resolve({ ok: true, out: String(stdout) });
       const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
-      resolve({ ok: false, missing, message: missing ? "gh no está instalado" : String(stderr || error.message).trim().slice(0, 400) });
+      resolve({ ok: false, missing, message: missing ? t("gh no está instalado") : String(stderr || error.message).trim().slice(0, 400) });
     });
     child.stdin?.end(); // gh must never sit waiting for an answer nobody can type
   });
@@ -150,7 +151,7 @@ function announce(ev: GithubEvent): void {
   for (const w of windows) w.webContents.send("gh:event", ev);
   // A toast is invisible when the app is in the background: a system notification covers that case.
   if (!windows.some((w) => w.isFocused()) && Notification.isSupported()) {
-    const n = new Notification({ title: TITLE[ev.kind], body: `${ev.pr.repo}#${ev.pr.number} · ${ev.pr.title}` });
+    const n = new Notification({ title: t(TITLE[ev.kind]), body: `${ev.pr.repo}#${ev.pr.number} · ${ev.pr.title}` });
     n.on("click", () => windows[0]?.show());
     n.show();
   }
@@ -188,7 +189,7 @@ async function poll(): Promise<GithubState> {
     hasData = true;
     events.forEach(announce);
   } catch {
-    state = { ...state, ...base(), status: "error", error: "Respuesta inesperada de GitHub.", fetchedAt: Date.now() };
+    state = { ...state, ...base(), status: "error", error: t("Respuesta inesperada de GitHub."), fetchedAt: Date.now() };
   }
   return state;
 }
@@ -227,7 +228,7 @@ const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 /** What a PR changes, read through gh (any repo the account can see, not only the opened one). */
 export async function prDetail(repo: string, number: number): Promise<PrDetailResult> {
-  if (!REPO_RE.test(repo) || !Number.isInteger(number) || number <= 0) return { ok: false, message: "PR inválido." };
+  if (!REPO_RE.test(repo) || !Number.isInteger(number) || number <= 0) return { ok: false, message: t("PR inválido.") };
   const res = await gh(["pr", "view", String(number), "-R", repo, "--json", "title,body,author,baseRefName,headRefName,additions,deletions,changedFiles,files"]);
   if (!res.ok) return { ok: false, message: res.message };
   try {
@@ -236,22 +237,22 @@ export async function prDetail(repo: string, number: number): Promise<PrDetailRe
     const changedFiles = Number(d.changedFiles ?? files.length);
     return { ok: true, detail: { title: String(d.title ?? ""), body: String(d.body ?? ""), author: String(d.author?.login ?? ""), base: String(d.baseRefName ?? ""), head: String(d.headRefName ?? ""), additions: Number(d.additions ?? 0), deletions: Number(d.deletions ?? 0), changedFiles, files, truncated: changedFiles > files.length } };
   } catch {
-    return { ok: false, message: "Respuesta inesperada de GitHub." };
+    return { ok: false, message: t("Respuesta inesperada de GitHub.") };
   }
 }
 
 /** Approves a PR with the account gh is logged in with. The caller must have asked the user to confirm. */
 export async function approvePr(repo: string, number: number): Promise<{ ok: boolean; message: string }> {
-  if (!REPO_RE.test(repo) || !Number.isInteger(number) || number <= 0) return { ok: false, message: "PR inválido." };
+  if (!REPO_RE.test(repo) || !Number.isInteger(number) || number <= 0) return { ok: false, message: t("PR inválido.") };
   const res = await gh(["pr", "review", String(number), "-R", repo, "--approve"]);
-  return res.ok ? { ok: true, message: "PR aprobado en GitHub." } : { ok: false, message: res.message };
+  return res.ok ? { ok: true, message: t("PR aprobado en GitHub.") } : { ok: false, message: res.message };
 }
 
 /** Squash-merges a PR with the account gh is logged in with (the usual way of this team). The caller must have asked the user to confirm. */
 export async function mergePr(repo: string, number: number): Promise<{ ok: boolean; message: string }> {
-  if (!REPO_RE.test(repo) || !Number.isInteger(number) || number <= 0) return { ok: false, message: "PR inválido." };
+  if (!REPO_RE.test(repo) || !Number.isInteger(number) || number <= 0) return { ok: false, message: t("PR inválido.") };
   const res = await gh(["pr", "merge", String(number), "-R", repo, "--squash"], 120_000);
-  return res.ok ? { ok: true, message: "PR mergeado (squash)." } : { ok: false, message: res.message };
+  return res.ok ? { ok: true, message: t("PR mergeado (squash).") } : { ok: false, message: res.message };
 }
 
 // The whole diff of a PR is fetched once and split by file: opening several files of the same PR costs a single gh call.
@@ -271,7 +272,7 @@ function splitDiff(text: string): Map<string, string> {
 
 /** The unified diff of one file of a PR. */
 export async function prFileDiff(repo: string, number: number, path: string): Promise<PrFileDiffResult> {
-  if (!REPO_RE.test(repo) || !Number.isInteger(number) || number <= 0) return { ok: false, message: "PR inválido." };
+  if (!REPO_RE.test(repo) || !Number.isInteger(number) || number <= 0) return { ok: false, message: t("PR inválido.") };
   const key = `${repo}#${number}`;
   let entry = diffCache.get(key);
   if (!entry || Date.now() - entry.at > DIFF_TTL_MS) {
@@ -282,6 +283,6 @@ export async function prFileDiff(repo: string, number: number, path: string): Pr
     if (diffCache.size > 20) diffCache.delete(diffCache.keys().next().value as string);
   }
   const patch = entry.files.get(path);
-  if (patch === undefined) return { ok: false, message: "GitHub no devolvió el diff de este archivo (puede ser muy grande o binario)." };
+  if (patch === undefined) return { ok: false, message: t("GitHub no devolvió el diff de este archivo (puede ser muy grande o binario).") };
   return { ok: true, patch: patch.slice(0, MAX_PATCH), truncated: patch.length > MAX_PATCH };
 }

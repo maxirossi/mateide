@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join } from "node:path";
 import { sourceFor } from "./source";
 import type { AgentDef, BundledAgent, InstallAgentsResult } from "../shared";
+import { getLang, t } from "../i18n/index.ts";
 
 // Agents the repo defines for Claude Code: .claude/agents/<name>.md with a YAML frontmatter (name, description).
 // MateIDE only lists them; running one is `claude --agent <name>` typed in a terminal.
@@ -36,14 +37,17 @@ export function listAgents(root: string, ref: string | null): AgentDef[] {
 
 // ---- MateIDE's own agents ----
 // They ship inside the app (resources/agents/*.md) and are copied to <repo>/.claude/agents/ only when the user asks.
+// English copies live in resources/agents/en/ (same file names, so "installed" is detected the same in either language).
 // Nothing is ever overwritten unless `overwrite` is true, which the UI sends only after a confirmation.
 
 export const BUNDLED_AGENT_NAMES = ["mate-help", "mate-backend", "mate-frontend", "mate-test"] as const;
 
+const localized = (templatesDir: string) => (getLang() === "en" ? join(templatesDir, "en") : templatesDir);
+
 /** The bundled agents with their description and whether the repo (working tree) already has a file for each. */
 export function bundledAgents(templatesDir: string, root: string): BundledAgent[] {
   return BUNDLED_AGENT_NAMES.map((name) => {
-    const text = readText(join(templatesDir, `${name}.md`));
+    const text = readText(join(localized(templatesDir), `${name}.md`));
     return { name, description: (frontmatter(text ?? "").description ?? "").slice(0, 400), installed: existsSync(join(root, DIR, `${name}.md`)) };
   });
 }
@@ -62,14 +66,14 @@ export function installAgents(templatesDir: string, root: string, overwrite: boo
   const overwritten: string[] = [];
   const skipped: string[] = [];
   try {
-    if (!statSync(root).isDirectory()) return { ok: false, error: "La carpeta del repo no existe." };
+    if (!statSync(root).isDirectory()) return { ok: false, error: t("La carpeta del repo no existe.") };
   } catch {
-    return { ok: false, error: "La carpeta del repo no existe." };
+    return { ok: false, error: t("La carpeta del repo no existe.") };
   }
   const dest = join(root, DIR);
   for (const name of BUNDLED_AGENT_NAMES) {
-    const text = readText(join(templatesDir, `${name}.md`));
-    if (text === null) return { ok: false, error: `Falta la plantilla ${name}.md en la app.` };
+    const text = readText(join(localized(templatesDir), `${name}.md`));
+    if (text === null) return { ok: false, error: t("Falta la plantilla {name}.md en la app.", { name }) };
     const file = join(dest, `${name}.md`);
     const exists = existsSync(file);
     if (exists && !overwrite) {
@@ -80,7 +84,7 @@ export function installAgents(templatesDir: string, root: string, overwrite: boo
       mkdirSync(dest, { recursive: true });
       writeFileSync(file, text);
     } catch (e) {
-      return { ok: false, error: `No se pudo escribir ${name}.md: ${e instanceof Error ? e.message : String(e)}` };
+      return { ok: false, error: t("No se pudo escribir {name}.md: {v}", { name, v: e instanceof Error ? e.message : String(e) }) };
     }
     (exists ? overwritten : created).push(name);
   }

@@ -3,6 +3,7 @@ import { posix } from "node:path";
 import { parse as parseYaml, parseDocument, LineCounter, isMap, isSeq, isScalar, type Node as YNode } from "yaml";
 import type { Assertion, Evidence, GraphEdge, GraphNode } from "../../shared";
 import type { GraphParts } from "./codeGraph";
+import { t as tr } from "../../i18n/index.ts";
 
 // Architecture view: apps, packages, services and resources, read from manifests and config (parsed as data, never executed).
 // Three levels are kept apart: a dependency DECLARED in package.json is not a use; a resource CONFIGURED (a Compose service) is not
@@ -67,23 +68,23 @@ export function buildArchGraph(files: ArchFile[], code: CodeSpecs[], docs: ArchF
     try {
       j = JSON.parse(f.text);
     } catch {
-      b.warnings.push(`${f.rel}: JSON inválido, no se leyó.`);
+      b.warnings.push(tr("{rel}: JSON inválido, no se leyó.", { rel: f.rel }));
       continue;
     }
     const dir = dirOf(f.rel);
-    const name = typeof j.name === "string" ? j.name : dir || "(raíz)";
+    const name = typeof j.name === "string" ? j.name : dir || tr("(raíz)");
     const id = `pkg:${dir || "."}`;
     const isApp = !!(j.main || j.bin || (j.scripts && typeof j.scripts === "object" && ((j.scripts as Record<string, string>).start || (j.scripts as Record<string, string>).dev)));
     const deps = { ...((j.dependencies as Record<string, string>) ?? {}), ...((j.devDependencies as Record<string, string>) ?? {}) };
     pkgs.set(dir, { id, dir, name, deps: (j.dependencies as Record<string, string>) ?? {}, rel: f.rel });
-    b.node({ id, kind: isApp ? "app" : "package", label: name, summary: `${isApp ? "Aplicación" : "Paquete"} declarado en ${f.rel}${typeof j.description === "string" ? `: ${j.description}` : ""}.`, summarySource: "static", assertion: "declared", evidenceIds: [b.ev(f.rel, 1, f.lines, "package-manifest", "config", "manifest")] });
+    b.node({ id, kind: isApp ? "app" : "package", label: name, summary: tr("{v} declarado en {rel}{v2}.", { v: isApp ? tr("Aplicación") : tr("Paquete"), rel: f.rel, v2: typeof j.description === "string" ? `: ${j.description}` : "" }), summarySource: "static", assertion: "declared", evidenceIds: [b.ev(f.rel, 1, f.lines, "package-manifest", "config", "manifest")] });
     void deps;
   }
   // workspace links: a package declaring another workspace package as dependency
   for (const p of pkgs.values()) {
     for (const [dep] of Object.entries(p.deps)) {
       const t = [...pkgs.values()].find((q) => q.name === dep && q !== p);
-      if (t) b.edge(p.id, t.id, "depends-on", "declara dependencia de", "declared", b.ev(p.rel, lineOfKey(files.find((f) => f.rel === p.rel)!.text, dep), lineOfKey(files.find((f) => f.rel === p.rel)!.text, dep), "package-dependency", "config", "manifest"));
+      if (t) b.edge(p.id, t.id, "depends-on", tr("declara dependencia de"), "declared", b.ev(p.rel, lineOfKey(files.find((f) => f.rel === p.rel)!.text, dep), lineOfKey(files.find((f) => f.rel === p.rel)!.text, dep), "package-dependency", "config", "manifest"));
     }
   }
   const owner = (rel: string) => {
@@ -108,11 +109,11 @@ export function buildArchGraph(files: ArchFile[], code: CodeSpecs[], docs: ArchF
       const rid = `res:${p.dir || "."}:${res.kind}:${root}`;
       const evId = b.ev(c.rel, s.line, s.line, "client-import", "code", "js-ts");
       const fresh = !b.nodes.has(rid);
-      b.node({ id: rid, kind: res.kind, label: root, summary: `Cliente «${root}» importado en el código (${res.name}). El import muestra que el código incluye el cliente; no dice qué datos mueve ni con qué propósito.`, summarySource: "static", assertion: "static", evidenceIds: [evId], parentId: undefined });
-      b.edge(p.id, rid, "uses", res.verb === "consulta" ? "usa (cliente importado)" : "usa (cliente importado)", "static", evId);
+      b.node({ id: rid, kind: res.kind, label: root, summary: tr("Cliente «{root}» importado en el código ({name}). El import muestra que el código incluye el cliente; no dice qué datos mueve ni con qué propósito.", { root, name: tr(res.name) }), summarySource: "static", assertion: "static", evidenceIds: [evId], parentId: undefined });
+      b.edge(p.id, rid, "uses", res.verb === "consulta" ? tr("usa (cliente importado)") : tr("usa (cliente importado)"), "static", evId);
       if (fresh && res.kind === "cache") {
         const n = b.nodes.get(rid)!;
-        n.summary += " Que sea una caché es una inferencia por el paquete, no algo que el código declare.";
+        n.summary += tr(" Que sea una caché es una inferencia por el paquete, no algo que el código declare.");
       }
     }
   }
@@ -126,7 +127,7 @@ export function buildArchGraph(files: ArchFile[], code: CodeSpecs[], docs: ArchF
       if (used || seenDeclared.has(`${p.id}:${dep}`)) continue;
       seenDeclared.add(`${p.id}:${dep}`);
       const line = lineOfKey(text, dep);
-      b.node({ id: `dep:${p.dir || "."}:${dep}`, kind: "declared-dependency", label: dep, summary: `«${dep}» figura en las dependencias de ${p.rel}, pero ningún archivo analizado la importa. Declarar una dependencia no prueba que se use; no se dibuja una conexión.`, summarySource: "static", assertion: "declared", evidenceIds: [b.ev(p.rel, line, line, "declared-dependency-unused", "config", "manifest")], parentId: p.id });
+      b.node({ id: `dep:${p.dir || "."}:${dep}`, kind: "declared-dependency", label: dep, summary: tr("«{dep}» figura en las dependencias de {rel}, pero ningún archivo analizado la importa. Declarar una dependencia no prueba que se use; no se dibuja una conexión.", { dep, rel: p.rel }), summarySource: "static", assertion: "declared", evidenceIds: [b.ev(p.rel, line, line, "declared-dependency-unused", "config", "manifest")], parentId: p.id });
     }
   }
 
@@ -139,7 +140,7 @@ export function buildArchGraph(files: ArchFile[], code: CodeSpecs[], docs: ArchF
     const dir = dirOf(f.rel);
     const id = `docker:${f.rel}`;
     const base = from >= 0 ? lines[from].replace(/^\s*FROM\s+/i, "").trim().split(/\s+/)[0] : "";
-    b.node({ id, kind: "container-image", label: dir ? `${dir} (Dockerfile)` : "Dockerfile", summary: `Imagen definida en ${f.rel}${base ? `, base ${base}` : ""}${expose >= 0 ? `. ${lines[expose].trim()}` : ""}. Describe cómo construir la imagen; no prueba que se despliegue.`, summarySource: "static", assertion: "declared", evidenceIds: [b.ev(f.rel, 1, f.lines, "dockerfile", "config", "docker")] });
+    b.node({ id, kind: "container-image", label: dir ? `${dir} (Dockerfile)` : "Dockerfile", summary: tr("Imagen definida en {rel}{v}{v2}. Describe cómo construir la imagen; no prueba que se despliegue.", { rel: f.rel, v: base ? tr(", base {base}", { base }) : "", v2: expose >= 0 ? `. ${lines[expose].trim()}` : "" }), summarySource: "static", assertion: "declared", evidenceIds: [b.ev(f.rel, 1, f.lines, "dockerfile", "config", "docker")] });
     const p = pkgs.get(dir) ?? owner(f.rel);
     if (p) b.edge(id, p.id, "packages", "empaqueta", "declared", b.ev(f.rel, cmd >= 0 ? cmd + 1 : 1, cmd >= 0 ? cmd + 1 : 1, "dockerfile-context", "config", "docker"));
   }
@@ -151,17 +152,17 @@ export function buildArchGraph(files: ArchFile[], code: CodeSpecs[], docs: ArchF
     try {
       doc = parseDocument(f.text, { lineCounter: lc });
     } catch {
-      b.warnings.push(`${f.rel}: YAML inválido, no se leyó.`);
+      b.warnings.push(tr("{rel}: YAML inválido, no se leyó.", { rel: f.rel }));
       continue;
     }
     if (doc.errors.length) {
-      b.warnings.push(`${f.rel}: YAML con errores, la lectura puede ser incompleta.`);
+      b.warnings.push(tr("{rel}: YAML con errores, la lectura puede ser incompleta.", { rel: f.rel }));
       continue;
     }
     const lineOf = (n: YNode | null | undefined) => (n && n.range ? lc.linePos(n.range[0]).line : 1);
     const services = doc.get("services", true);
     if (!isMap(services)) continue;
-    const ctx = /(dev|test|local|override)/i.test(posix.basename(f.rel)) ? "desarrollo/test" : "sin entorno declarado";
+    const ctx = /(dev|test|local|override)/i.test(posix.basename(f.rel)) ? tr("desarrollo/test") : tr("sin entorno declarado");
     const svcId = (n: string) => `svc:${f.rel}:${n}`;
     for (const pair of services.items) {
       const name = isScalar(pair.key) ? String(pair.key.value) : "";
@@ -172,19 +173,19 @@ export function buildArchGraph(files: ArchFile[], code: CodeSpecs[], docs: ArchF
       const image = val.get("image");
       const imgStr = typeof image === "string" ? image : "";
       const hit = SERVICE_IMAGES.find(([re]) => re.test(imgStr));
-      b.node({ id: svcId(name), kind: hit ? hit[1] : "service", label: name, summary: `Servicio «${name}» de Compose (${ctx})${imgStr ? `, imagen ${imgStr}` : ""}. Es una declaración de despliegue: no prueba que esté en ejecución ni en producción.`, summarySource: "static", assertion: "declared", evidenceIds: [b.ev(f.rel, start, Math.max(start, end), "compose-service", "config", "compose")] });
+      b.node({ id: svcId(name), kind: hit ? hit[1] : "service", label: name, summary: tr("Servicio «{name}» de Compose ({ctx}){v}. Es una declaración de despliegue: no prueba que esté en ejecución ni en producción.", { name, ctx, v: imgStr ? tr(", imagen {imgStr}", { imgStr }) : "" }), summarySource: "static", assertion: "declared", evidenceIds: [b.ev(f.rel, start, Math.max(start, end), "compose-service", "config", "compose")] });
       const build = val.get("build");
       const buildCtx = typeof build === "string" ? build : isMap(build) && typeof build.get("context") === "string" ? (build.get("context") as string) : null;
       if (buildCtx) {
         const target = posix.normalize(posix.join(dirOf(f.rel), buildCtx));
         const p = pkgs.get(target === "." ? "" : target);
-        if (p) b.edge(svcId(name), p.id, "builds", "construye desde", "declared", b.ev(f.rel, start, start, "compose-build-context", "config", "compose"));
+        if (p) b.edge(svcId(name), p.id, "builds", tr("construye desde"), "declared", b.ev(f.rel, start, start, "compose-build-context", "config", "compose"));
       }
       const dep = val.get("depends_on", true);
       const deps: { name: string; line: number }[] = [];
       if (isSeq(dep)) for (const it of dep.items) deps.push({ name: String(isScalar(it) ? it.value : ""), line: lineOf(it as YNode) });
       else if (isMap(dep)) for (const it of dep.items) deps.push({ name: isScalar(it.key) ? String(it.key.value) : "", line: lineOfKey2(it.key as YNode, lc) });
-      for (const d of deps) if (d.name) b.edge(svcId(name), svcId(d.name), "starts-after", "arranca después de", "declared", b.ev(f.rel, d.line, d.line, "compose-depends-on", "config", "compose"));
+      for (const d of deps) if (d.name) b.edge(svcId(name), svcId(d.name), "starts-after", tr("arranca después de"), "declared", b.ev(f.rel, d.line, d.line, "compose-depends-on", "config", "compose"));
     }
   }
 
@@ -201,12 +202,12 @@ export function buildArchGraph(files: ArchFile[], code: CodeSpecs[], docs: ArchF
   const dbNodes = [...b.nodes.values()].filter((n) => n.kind === "database");
   const dbConfigured = new Set<string>(dbNodes.map((n) => (/postgres|pg/i.test(n.label + n.summary) ? "PostgreSQL" : /mysql|maria/i.test((n.label + n.summary)) ? "MySQL" : /mongo/i.test(n.label + n.summary) ? "MongoDB" : "")).filter(Boolean));
   if (dbDocs.length && dbConfigured.size && !dbDocs.some((k) => dbConfigured.has(k))) {
-    b.warnings.push(`Contradicción: la documentación menciona ${dbDocs.join(", ")} y la configuración/código apunta a ${[...dbConfigured].join(", ")}. Las dos evidencias están en el diagrama.`);
+    b.warnings.push(tr("Contradicción: la documentación menciona {v} y la configuración/código apunta a {v2}. Las dos evidencias están en el diagrama.", { v: dbDocs.join(", "), v2: [...dbConfigured].join(", ") }));
   }
   for (const [key, ms] of Object.entries(mentions)) {
     const m = ms[0];
     const id = `doc:${key}`;
-    b.node({ id, kind: "documented", label: `${key} (documentado)`, summary: `La documentación menciona ${key} (${ms.length} vez/veces). Una mención no prueba que el proyecto lo use.`, summarySource: "static", assertion: "declared", evidenceIds: [b.ev(m.rel, m.line, m.line, "doc-mention", "docs", "docs")] });
+    b.node({ id, kind: "documented", label: tr("{key} (documentado)", { key }), summary: tr("La documentación menciona {key} ({n} vez/veces). Una mención no prueba que el proyecto lo use.", { key, n: ms.length }), summarySource: "static", assertion: "declared", evidenceIds: [b.ev(m.rel, m.line, m.line, "doc-mention", "docs", "docs")] });
   }
 
   const nodes = [...b.nodes.values()].sort((a, c) => (a.id < c.id ? -1 : 1));

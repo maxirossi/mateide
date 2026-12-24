@@ -9,6 +9,7 @@ import { takeInventory } from "../diagrams/inventory";
 import { atomicWrite, repoKey } from "../diagrams/store";
 import { DB_SCHEMA_VERSION, validateDb } from "./analyzeDb";
 import { acceptDbFile, DB_ANALYZER_VERSION } from "./formats";
+import { t } from "../../i18n/index.ts";
 
 // <userData>/database/<repo key>/schema.json (+ view.json). Per repo/worktree (the key comes from the real path), never inside the repo.
 const dirFor = (root: string, base?: string) => {
@@ -19,7 +20,7 @@ const dirFor = (root: string, base?: string) => {
 
 export function saveDb(root: string, s: DbSnapshot, base?: string) {
   const p = validateDb(s);
-  if (p.length) throw new Error(`Esquema inválido: ${p[0]}`);
+  if (p.length) throw new Error(t("Esquema inválido: {v}", { v: p[0] }));
   atomicWrite(join(dirFor(root, base), "schema.json"), JSON.stringify(s));
 }
 export function loadDb(root: string, base?: string): DbSnapshot | null {
@@ -50,7 +51,7 @@ export function loadPresentationDb(root: string, base?: string): DbPresentation 
 export function stalenessDb(root: string, s: DbSnapshot): DiagramStale {
   const reasons: string[] = []; const modified: string[] = []; const removed: string[] = []; const added: string[] = [];
   let inv;
-  try { inv = takeInventory(root, s.scope, DEFAULT_DIAGRAM_LIMITS, () => false, acceptDbFile); } catch { return { stale: true, reasons: ["No se pudo leer el repositorio para comprobar cambios."], added, removed, modified }; }
+  try { inv = takeInventory(root, s.scope, DEFAULT_DIAGRAM_LIMITS, () => false, acceptDbFile); } catch { return { stale: true, reasons: [t("No se pudo leer el repositorio para comprobar cambios.")], added, removed, modified }; }
   const now = new Map(inv.files.map((f) => [f.rel, f]));
   for (const m of s.manifest) {
     const cur = now.get(m.relativePath);
@@ -61,13 +62,13 @@ export function stalenessDb(root: string, s: DbSnapshot): DiagramStale {
   }
   const had = new Set(s.manifest.map((m) => m.relativePath));
   for (const rel of now.keys()) if (!had.has(rel)) added.push(rel);
-  if (modified.length) reasons.push(`${modified.length} archivo(s) modificado(s)`);
-  if (added.length) reasons.push(`${added.length} archivo(s) nuevo(s)`);
-  if (removed.length) reasons.push(`${removed.length} archivo(s) eliminado(s) o renombrado(s)`);
+  if (modified.length) reasons.push(t("{n} archivo(s) modificado(s)", { n: modified.length }));
+  if (added.length) reasons.push(t("{n} archivo(s) nuevo(s)", { n: added.length }));
+  if (removed.length) reasons.push(t("{n} archivo(s) eliminado(s) o renombrado(s)", { n: removed.length }));
   const g = gitInfo(root);
-  if (g.branch !== s.branch) reasons.push(`cambió la rama (${s.branch ?? "sin rama"} → ${g.branch ?? "sin rama"})`);
-  else if (g.head !== s.headCommit) reasons.push("hay commits nuevos");
-  if (s.analyzerVersions["db-sql"] !== DB_ANALYZER_VERSION) reasons.push("cambió la versión del analizador");
+  if (g.branch !== s.branch) reasons.push(t("cambió la rama ({v} → {v2})", { v: s.branch ?? t("sin rama"), v2: g.branch ?? t("sin rama") }));
+  else if (g.head !== s.headCommit) reasons.push(t("hay commits nuevos"));
+  if (s.analyzerVersions["db-sql"] !== DB_ANALYZER_VERSION) reasons.push(t("cambió la versión del analizador"));
   return { stale: reasons.length > 0, reasons, added: added.slice(0, 50), removed: removed.slice(0, 50), modified: modified.slice(0, 50) };
 }
 void statSync;

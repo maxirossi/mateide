@@ -1,5 +1,6 @@
 import { LIMITS, PRIORITIES, SCHEMA_VERSION, type DecisionOption, type DecisionQuestion, type ManualContent, type ObservedCopy, type PersonalRecord, type Priority, type StoreFile } from "./types";
 import { redact } from "./redact";
+import { t } from "../i18n/index.ts";
 
 // Reading, validating, migrating and sizing what is stored. Pure: the file system lives in main/decisionStore.ts. Reading is lenient
 // (an unknown extra field is kept, an invalid one falls back to a default); a record that cannot be understood at all is quarantined,
@@ -81,17 +82,17 @@ export type ParsedFile =
 
 export function parseFile(text: string, repoRoot: string, migrations: Record<number, Migration> = MIGRATIONS, current = SCHEMA_VERSION): ParsedFile {
   let raw: unknown;
-  try { raw = JSON.parse(text); } catch (e) { return { kind: "invalid", reason: `JSON inválido (${e instanceof Error ? e.message : "?"})` }; }
-  if (!isObj(raw) || !Array.isArray(raw.records)) return { kind: "invalid", reason: "estructura desconocida" };
+  try { raw = JSON.parse(text); } catch (e) { return { kind: "invalid", reason: t("JSON inválido ({detail})", { detail: e instanceof Error ? e.message : "?" }) }; }
+  if (!isObj(raw) || !Array.isArray(raw.records)) return { kind: "invalid", reason: t("estructura desconocida") };
   const version = typeof raw.schemaVersion === "number" && Number.isInteger(raw.schemaVersion) && raw.schemaVersion >= 1 ? raw.schemaVersion : NaN;
-  if (Number.isNaN(version)) return { kind: "invalid", reason: "falta schemaVersion" };
+  if (Number.isNaN(version)) return { kind: "invalid", reason: t("falta schemaVersion") };
   let cur: Record<string, any> = raw;
   let migrated = false;
   if (version > current) {
     const file = toFile(cur, repoRoot);
     return { kind: "future", file, version };
   }
-  for (let v = version + 1; v <= current; v++) { const m = migrations[v]; if (!m) return { kind: "invalid", reason: `falta la migración a la versión ${v}` }; cur = m(cur); migrated = true; }
+  for (let v = version + 1; v <= current; v++) { const m = migrations[v]; if (!m) return { kind: "invalid", reason: t("falta la migración a la versión {v}", { v }) }; cur = m(cur); migrated = true; }
   return { kind: "ok", file: toFile({ ...cur, schemaVersion: current }, repoRoot), migrated };
 }
 

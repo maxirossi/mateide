@@ -1,4 +1,5 @@
 import type { DbChain, DbColumn, DbConstraint, DbHistory, DbRef, DbSnapshot, DbTable } from "../../shared";
+import { t as tr } from "../../i18n/index.ts";
 
 // Pure helpers over a SchemaSnapshot, shared by queries, export and the UI. Nothing here touches a database or the file system.
 
@@ -32,7 +33,7 @@ export function cardinality(t: DbTable, fk: DbConstraint): Cardinality {
   const same = (ids: string[]) => ids.length === fk.columns.length && ids.every((x) => fk.columns.includes(x));
   const unique = t.constraints.some((k) => (k.kind === "pk" || k.kind === "unique") && same(k.columns)) || t.indexes.some((i) => i.unique && !i.where && i.parts.every((p) => p.columnId) && same(i.parts.map((p) => p.columnId!)));
   const child = unique ? "o|" : "o{";
-  return { parent, child, text: `${unique ? "como máximo 1" : "0 o más"} hijo(s) por padre · ${parent === "||" ? "el hijo siempre tiene padre (FK NOT NULL)" : "el hijo puede no tener padre (FK admite NULL)"}` };
+  return { parent, child, text: tr("{v} hijo(s) por padre · {v2}", { v: unique ? tr("como máximo 1") : tr("0 o más"), v2: parent === "||" ? tr("el hijo siempre tiene padre (FK NOT NULL)") : tr("el hijo puede no tener padre (FK admite NULL)") }) };
 }
 
 export const chainsWithTables = (s: DbSnapshot) => s.chains.filter((c) => c.tables.length > 0);

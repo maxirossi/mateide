@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { PrFileDiffResult } from "../shared";
 import { Dialog } from "./Dialog";
+import { t } from "../i18n/index.ts";
 
 // Modal with the diff of one file of a PR: lines coloured as added / removed, hunks marked, previous and next file at hand.
 
@@ -35,17 +36,17 @@ export function DiffModal({ repo, number, files, index, onIndex, onClose }: { re
       <div className="df-bar">
         <span className="mono small df-path" title={path}>{path}</span>
         <span className="df-nav">
-          <button disabled={index === 0} onClick={() => onIndex(index - 1)} title="Archivo anterior (←)">←</button>
+          <button disabled={index === 0} onClick={() => onIndex(index - 1)} title={t("Archivo anterior (←)")}>←</button>
           <span className="muted small">{index + 1} / {files.length}</span>
-          <button disabled={index >= files.length - 1} onClick={() => onIndex(index + 1)} title="Archivo siguiente (→)">→</button>
+          <button disabled={index >= files.length - 1} onClick={() => onIndex(index + 1)} title={t("Archivo siguiente (→)")}>→</button>
         </span>
       </div>
-      {res === null ? <p className="muted">Consultando el diff…</p> : !res.ok ? <p className="error">{res.message}</p> : (
+      {res === null ? <p className="muted">{t("Consultando el diff…")}</p> : !res.ok ? <p className="error">{res.message}</p> : (
         <>
-          <div className="diff-view mono" role="region" aria-label={`Diff de ${path}`}>
+          <div className="diff-view mono" role="region" aria-label={t("Diff de {path}", { path })}>
             {lines.map((l, i) => <div key={i} className={`df-line ${lineClass(l)}`}>{l || " "}</div>)}
           </div>
-          {res.truncated && <p className="muted small">El diff es muy largo: se muestra solo el principio.</p>}
+          {res.truncated && <p className="muted small">{t("El diff es muy largo: se muestra solo el principio.")}</p>}
         </>
       )}
     </Dialog>

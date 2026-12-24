@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DbColumn, DbConstraint, DbRef, DbTable } from "../../shared";
+import { t as tr } from "../../i18n/index.ts";
 
 // schema.prisma as a declarative ORM source. Read as text: nothing is generated or run. It is kept apart from the
 // migration history (see analyzeDb.ts), because a model can differ from what the migrations produce.
@@ -92,6 +93,6 @@ export function readPrisma(rel: string, hash: string, text: string, chainId: str
       t.constraints.push(cons);
     }
   }
-  if (models.length === 0) warnings.push(`${rel}: no se encontraron modelos.`);
+  if (models.length === 0) warnings.push(tr("{rel}: no se encontraron modelos.", { rel }));
   return { provider, providerLine, tables: [...tableOf.values()], warnings };
 }

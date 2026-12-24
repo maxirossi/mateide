@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { blankRecord, cleanCopy, cleanManual } from "./schema";
 import { LIMITS, type Op, type OpResult, type Patch, type PersonalRecord, type StoreFile } from "./types";
 
@@ -23,25 +24,25 @@ function patchRecord(r: PersonalRecord, p: Patch, now: number): PersonalRecord |
     case "priority": return r.priority === p.value ? null : touch({ ...r, priority: p.value }, now);
     case "investigating": return r.investigating === p.value ? null : touch({ ...r, investigating: p.value }, now);
     case "snooze": {
-      if (p.until !== null && !(typeof p.until === "number" && Number.isFinite(p.until))) return { code: "invalid", message: "Fecha de postergación inválida." };
+      if (p.until !== null && !(typeof p.until === "number" && Number.isFinite(p.until))) return { code: "invalid", message: t("Fecha de postergación inválida.") };
       if (r.snooze && r.snooze.until === p.until && !r.snooze.fired) return null;
       return touch({ ...r, snooze: { until: p.until, fired: false } }, now);
     }
     case "unsnooze": return r.snooze === null ? null : touch({ ...r, snooze: null }, now);
     case "archive": return r.archived === p.value ? null : touch({ ...r, archived: p.value }, now);
-    case "done": return r.origin !== "manual" ? { code: "invalid", message: "Solo las decisiones manuales se marcan como resueltas a mano." } : (r.doneAt !== null) === p.value ? null : touch({ ...r, doneAt: p.value ? now : null }, now);
+    case "done": return r.origin !== "manual" ? { code: "invalid", message: t("Solo las decisiones manuales se marcan como resueltas a mano.") } : (r.doneAt !== null) === p.value ? null : touch({ ...r, doneAt: p.value ? now : null }, now);
     case "seen": return r.origin !== "observed" || r.lastSeen?.status === p.status ? null : touch({ ...r, lastSeen: { status: p.status, at: now } }, now);
     case "manual": {
-      if (r.origin !== "manual") return { code: "invalid", message: "Solo se edita el contenido de decisiones manuales." };
+      if (r.origin !== "manual") return { code: "invalid", message: t("Solo se edita el contenido de decisiones manuales.") };
       const m = cleanManual(p.content);
-      if (!m) return { code: "invalid", message: "La decisión necesita un título o una pregunta." };
+      if (!m) return { code: "invalid", message: t("La decisión necesita un título o una pregunta.") };
       return JSON.stringify(m) === JSON.stringify(r.manual) ? null : touch({ ...r, manual: m }, now);
     }
     case "draft": {
-      if (typeof p.text !== "string" || p.text.length > LIMITS.draftChars) return { code: "invalid", message: `El borrador supera ${LIMITS.draftChars} caracteres.` };
+      if (typeof p.text !== "string" || p.text.length > LIMITS.draftChars) return { code: "invalid", message: t("El borrador supera {n} caracteres.", { n: LIMITS.draftChars }) };
       const cur = r.draft?.text ?? "";
       if (p.text === cur) return null; // what the editor has is already what is stored: no write, and no false conflict
-      if (p.baseDraftRev !== r.draftRev) return { code: "conflict", message: "El borrador cambió desde otra ventana." };
+      if (p.baseDraftRev !== r.draftRev) return { code: "conflict", message: t("El borrador cambió desde otra ventana.") };
       return touch({ ...r, draft: p.text === "" ? null : { text: p.text, updatedAt: now }, draftRev: r.draftRev + 1 }, now);
     }
   }
@@ -55,15 +56,15 @@ export function applyOp(file: StoreFile, op: Op, now: number): Applied {
   };
   switch (op.type) {
     case "patch": {
-      if (typeof op.id !== "string" || !op.id) return fail("invalid", "Falta el id de la decisión.");
+      if (typeof op.id !== "string" || !op.id) return fail("invalid", t("Falta el id de la decisión."));
       let i = idx(op.id);
       let base: PersonalRecord;
       let created = false;
       if (i < 0) {
-        if (!op.seed) return fail("missing", "La decisión no existe en tu estado personal.");
+        if (!op.seed) return fail("missing", t("La decisión no existe en tu estado personal."));
         const copy = cleanCopy(op.seed);
-        if (!copy) return fail("invalid", "La decisión observada no tiene identidad suficiente.");
-        if (file.records.length >= LIMITS.records) return fail("limit", `Se alcanzó el máximo de ${LIMITS.records} decisiones propias. Archivá o eliminá algunas.`);
+        if (!copy) return fail("invalid", t("La decisión observada no tiene identidad suficiente."));
+        if (file.records.length >= LIMITS.records) return fail("limit", t("Se alcanzó el máximo de {n} decisiones propias. Archivá o eliminá algunas.", { n: LIMITS.records }));
         base = { ...blankRecord(op.id, "observed", now), observed: copy };
         created = true;
       } else base = file.records[i];
@@ -80,11 +81,11 @@ export function applyOp(file: StoreFile, op: Op, now: number): Applied {
       return commit(records, [rec], []);
     }
     case "create-manual": {
-      if (typeof op.id !== "string" || !op.id) return fail("invalid", "Falta el id de la decisión.");
+      if (typeof op.id !== "string" || !op.id) return fail("invalid", t("Falta el id de la decisión."));
       if (idx(op.id) >= 0) return same(file, file.records[idx(op.id)]); // a retried create does not duplicate
       const m = cleanManual(op.manual);
-      if (!m) return fail("invalid", "La decisión necesita un título o una pregunta.");
-      if (file.records.length >= LIMITS.records) return fail("limit", `Se alcanzó el máximo de ${LIMITS.records} decisiones propias.`);
+      if (!m) return fail("invalid", t("La decisión necesita un título o una pregunta."));
+      if (file.records.length >= LIMITS.records) return fail("limit", t("Se alcanzó el máximo de {n} decisiones propias.", { n: LIMITS.records }));
       const rec: PersonalRecord = { ...blankRecord(op.id, "manual", now), manual: m, ...(op.priority ? { priority: op.priority } : {}) };
       return commit([...file.records, rec], [rec], []);
     }
@@ -113,5 +114,5 @@ export function applyOp(file: StoreFile, op: Op, now: number): Applied {
       return { file: next, result: { ok: true, rev: next.rev, changed: true }, upserts: [], removed };
     }
   }
-  return fail("invalid", "Operación desconocida.");
+  return fail("invalid", t("Operación desconocida."));
 }

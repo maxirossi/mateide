@@ -3,6 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { CheckoutResult, SyncResult, WorktreeResult } from "../shared";
 import { branchName, isValidRef } from "./source";
+import { t } from "../i18n/index.ts";
 
 // Brings a branch up to date before it is viewed. Fast-forward only: it never merges, rebases, resets or
 // overwrites anything. When it cannot do that safely it changes nothing and returns the command for the user to run.
@@ -46,47 +47,47 @@ async function checkedOutAt(root: string, branch: string): Promise<string | null
 
 async function syncRemote(root: string, ref: string): Promise<SyncResult> {
   const m = /^refs\/remotes\/([^/]+)\/(.+)$/.exec(ref);
-  if (!m) return done("skipped", "Referencia remota no reconocida.");
+  if (!m) return done("skipped", t("Referencia remota no reconocida."));
   const [, remote, name] = m;
   const before = await sha(root, ref);
   const r = await git(root, ["fetch", remote, `refs/heads/${name}:${ref}`], NETWORK_TIMEOUT_MS);
   const cmd = `git fetch ${remote} ${name}`;
-  if (!r.ok) return done("failed", `No se pudo traer ${remote}/${name}: ${firstLine(r.err) || "error de red o de permisos"}.`, cmd);
+  if (!r.ok) return done("failed", t("No se pudo traer {remote}/{name}: {v}.", { remote, name, v: firstLine(r.err) || t("error de red o de permisos") }), cmd);
   const n = await newCommits(root, before, await sha(root, ref));
-  return n > 0 ? done("updated", `${remote}/${name} actualizado: ${n} commit(s) nuevos.`, null, true) : done("up-to-date", `${remote}/${name} ya estaba al día.`);
+  return n > 0 ? done("updated", t("{remote}/{name} actualizado: {n} commit(s) nuevos.", { remote, name, n }), null, true) : done("up-to-date", t("{remote}/{name} ya estaba al día.", { remote, name }));
 }
 
 async function syncLocal(root: string, name: string, current: string): Promise<SyncResult> {
   const remote = (await git(root, ["config", `branch.${name}.remote`])).out;
   const merge = (await git(root, ["config", `branch.${name}.merge`])).out;
-  if (!remote || !merge) return done("skipped", `"${name}" no tiene upstream configurado, no hay de dónde hacer pull.`, `git branch --set-upstream-to=origin/${name} ${name}`);
+  if (!remote || !merge) return done("skipped", t("\"{name}\" no tiene upstream configurado, no hay de dónde hacer pull.", { name }), `git branch --set-upstream-to=origin/${name} ${name}`);
   const ref = `refs/heads/${name}`;
   const before = await sha(root, ref);
 
   if (name === current) {
     if ((await git(root, ["status", "--porcelain", "--untracked-files=no"])).out)
-      return done("skipped", "Tenés cambios sin commitear en la carpeta de trabajo, así que no hice pull.", "git pull --ff-only");
+      return done("skipped", t("Tenés cambios sin commitear en la carpeta de trabajo, así que no hice pull."), "git pull --ff-only");
     const r = await git(root, ["pull", "--ff-only"], NETWORK_TIMEOUT_MS);
-    if (!r.ok) return done("failed", `El pull no se pudo hacer: ${firstLine(r.err) || "error desconocido"}.`, "git pull --ff-only");
+    if (!r.ok) return done("failed", t("El pull no se pudo hacer: {v}.", { v: firstLine(r.err) || t("error desconocido") }), "git pull --ff-only");
   } else {
     const where = await checkedOutAt(root, name);
-    if (where) return done("skipped", `"${name}" está abierto en otro worktree (${where}); no lo toco desde acá.`, `git -C ${where} pull --ff-only`);
+    if (where) return done("skipped", t("\"{name}\" está abierto en otro worktree ({where}); no lo toco desde acá.", { name, where }), `git -C ${where} pull --ff-only`);
     // No "+" in the refspec: git refuses anything that is not a fast-forward.
     const r = await git(root, ["fetch", remote, `${merge}:${ref}`], NETWORK_TIMEOUT_MS);
     if (!r.ok) {
       const diverged = /non-fast-forward|rejected/i.test(r.err);
-      return done("failed", diverged ? `"${name}" divergió de ${remote}: no se puede avanzar sin un merge o rebase.` : `No se pudo actualizar "${name}": ${firstLine(r.err) || "error de red o de permisos"}.`, `git switch ${name} && git pull`);
+      return done("failed", diverged ? t("\"{name}\" divergió de {remote}: no se puede avanzar sin un merge o rebase.", { name, remote }) : t("No se pudo actualizar \"{name}\": {v}.", { name, v: firstLine(r.err) || t("error de red o de permisos") }), `git switch ${name} && git pull`);
     }
   }
   const n = await newCommits(root, before, await sha(root, ref));
-  return n > 0 ? done("updated", `"${name}" actualizado: ${n} commit(s) nuevos.`, null, true) : done("up-to-date", `"${name}" ya estaba al día.`);
+  return n > 0 ? done("updated", t("\"{name}\" actualizado: {n} commit(s) nuevos.", { name, n }), null, true) : done("up-to-date", t("\"{name}\" ya estaba al día.", { name }));
 }
 
 /** `ref` is a full branch refname, or null for the working tree's current branch. */
 export async function syncBranch(root: string, ref: string | null): Promise<SyncResult> {
   const current = (await git(root, ["branch", "--show-current"])).out;
-  if (ref === null) return current ? syncLocal(root, current, current) : done("skipped", "HEAD está desacoplado; no hay branch para actualizar.");
-  if (!isValidRef(ref)) return done("skipped", "Branch no válido.");
+  if (ref === null) return current ? syncLocal(root, current, current) : done("skipped", t("HEAD está desacoplado; no hay branch para actualizar."));
+  if (!isValidRef(ref)) return done("skipped", t("Branch no válido."));
   return ref.startsWith("refs/remotes/") ? syncRemote(root, ref) : syncLocal(root, branchName(ref), current);
 }
 
@@ -95,23 +96,23 @@ export async function syncBranch(root: string, ref: string | null): Promise<Sync
  * Refuses when tracked files have uncommitted changes or the branch is open in another worktree.
  */
 export async function checkoutBranch(root: string, ref: string): Promise<CheckoutResult> {
-  if (!isValidRef(ref)) return { ok: false, message: "Branch no válido.", command: null };
+  if (!isValidRef(ref)) return { ok: false, message: t("Branch no válido."), command: null };
   const name = branchName(ref);
   const current = (await git(root, ["branch", "--show-current"])).out;
-  if (name === current) return { ok: true, message: `Ya estás en "${name}".`, command: null };
+  if (name === current) return { ok: true, message: t("Ya estás en \"{name}\".", { name }), command: null };
 
   const remote = /^refs\/remotes\/([^/]+)\//.exec(ref)?.[1];
   const manual = remote ? `git switch --track ${remote}/${name}` : `git switch ${name}`;
   if ((await git(root, ["status", "--porcelain", "--untracked-files=no"])).out) {
-    return { ok: false, message: `Tenés cambios sin commitear en "${current || "HEAD"}"; no cambié de branch para no mezclarlos.`, command: `git stash push -m "wip" && ${manual}` };
+    return { ok: false, message: t("Tenés cambios sin commitear en \"{v}\"; no cambié de branch para no mezclarlos.", { v: current || "HEAD" }), command: `git stash push -m "wip" && ${manual}` };
   }
   if (!remote) {
     const where = await checkedOutAt(root, name);
-    if (where) return { ok: false, message: `"${name}" ya está abierto en otro worktree (${where}).`, command: `cd ${where}` };
+    if (where) return { ok: false, message: t("\"{name}\" ya está abierto en otro worktree ({where}).", { name, where }), command: `cd ${where}` };
   }
   const r = await git(root, remote ? ["switch", "--track", `${remote}/${name}`] : ["switch", name], 30_000);
-  if (!r.ok) return { ok: false, message: `No se pudo cambiar a "${name}": ${firstLine(r.err) || "error desconocido"}.`, command: manual };
-  return { ok: true, message: `Ahora estás en "${name}".`, command: null };
+  if (!r.ok) return { ok: false, message: t("No se pudo cambiar a \"{name}\": {v}.", { name, v: firstLine(r.err) || t("error desconocido") }), command: manual };
+  return { ok: true, message: t("Ahora estás en \"{name}\".", { name }), command: null };
 }
 
 /**
@@ -121,20 +122,20 @@ export async function checkoutBranch(root: string, ref: string): Promise<Checkou
  */
 export async function addWorktree(root: string, ref: string): Promise<WorktreeResult> {
   const fail = (message: string, command: string | null = null): WorktreeResult => ({ ok: false, message, path: null, created: false, command });
-  if (!isValidRef(ref)) return fail("Branch no válido.");
+  if (!isValidRef(ref)) return fail(t("Branch no válido."));
   const name = branchName(ref);
   const remote = /^refs\/remotes\/([^/]+)\//.exec(ref)?.[1];
   const local = remote ? (await git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`])).ok : true;
   const existing = await checkedOutAt(root, name);
-  if (existing) return { ok: true, message: `"${name}" ya tiene su carpeta: ${existing}.`, path: existing, created: false, command: null };
+  if (existing) return { ok: true, message: t("\"{name}\" ya tiene su carpeta: {existing}.", { name, existing }), path: existing, created: false, command: null };
 
   const top = (await git(root, ["rev-parse", "--show-toplevel"])).out || root;
   const dir = join(dirname(top), `${basename(top)}.worktrees`, name.replace(/[^A-Za-z0-9._-]+/g, "_"));
   const args = remote && !local ? ["worktree", "add", "--track", "-b", name, dir, `${remote}/${name}`] : ["worktree", "add", dir, name];
   const manual = `git ${args.join(" ")}`;
-  if (existsSync(dir)) return fail(`Ya existe ${dir} y no es un worktree de "${name}"; no lo toqué.`, manual);
+  if (existsSync(dir)) return fail(t("Ya existe {dir} y no es un worktree de \"{name}\"; no lo toqué.", { dir, name }), manual);
   mkdirSync(dirname(dir), { recursive: true });
   const r = await git(root, args, 60_000);
-  if (!r.ok) return fail(`No se pudo crear el worktree de "${name}": ${firstLine(r.err) || "error desconocido"}.`, manual);
-  return { ok: true, message: `Worktree creado en ${dir}.`, path: dir, created: true, command: null };
+  if (!r.ok) return fail(t("No se pudo crear el worktree de \"{name}\": {v}.", { name, v: firstLine(r.err) || t("error desconocido") }), manual);
+  return { ok: true, message: t("Worktree creado en {dir}.", { dir }), path: dir, created: true, command: null };
 }

@@ -8,6 +8,7 @@ import { applyLine, markGap, newAcc, type FileAcc } from "./reduce";
 import { createStopStore, type StopStore } from "./stops";
 import { tailRead, type TailState } from "./tail";
 import { buildSession, sessionKey, type FileInput, type SubInput } from "./view";
+import { t as tr } from "../../i18n/index.ts";
 
 // The one observation service. One scheduler walks every watched repo; each transcript is followed by byte offset, so a tick
 // costs a stat per tracked file plus the bytes that were appended. Views (Live Tasks, Workspaces, and what comes next) read the
@@ -203,7 +204,7 @@ export class Observer {
     const s = this.scope(root);
     if (s.scanning) await s.scanning;
     else if (!s.scannedAt) await this.scan(s);
-    if (!s.info || (s.error && s.sessions.size === 0)) return { ok: false, error: s.error ?? "No se pudo leer los worktrees del repositorio (¿es un repo git?)." };
+    if (!s.info || (s.error && s.sessions.size === 0)) return { ok: false, error: s.error ?? tr("No se pudo leer los worktrees del repositorio (¿es un repo git?).") };
     return { ok: true, root, repoId: s.info.repoId, seq: s.seq, generatedAt: this.now(), sessions: this.views(s), excluded: s.excluded.size };
   }
 
@@ -218,9 +219,9 @@ export class Observer {
   detail(root: string, key: string, agentId: string): ObserveDetailResult {
     const s = this.scopes.get(root);
     const e = s && [...s.sessions.values()].find((x) => x.view?.key === key);
-    if (!e) return { ok: false, error: "La sesión ya no está en observación." };
+    if (!e) return { ok: false, error: tr("La sesión ya no está en observación.") };
     const f = agentId === e.id ? e.main : e.subs.get(agentId);
-    if (!f) return { ok: false, error: "El agente ya no está en observación." };
+    if (!f) return { ok: false, error: tr("El agente ya no está en observación.") };
     return { ok: true, detail: { brief: f.acc.brief, recent: f.acc.recent.slice(), processes: [...f.acc.procs.values()].slice(-8) } };
   }
 
@@ -341,7 +342,7 @@ export class Observer {
         this.realCache.clear();
       } else if (!s.info) {
         s.scannedAt = now;
-        s.error = "No se pudo leer los worktrees del repositorio (¿es un repo git?).";
+        s.error = tr("No se pudo leer los worktrees del repositorio (¿es un repo git?).");
         return;
       } else s.infoStale = false; // git failed this time: keep the list we have
     }
@@ -400,7 +401,7 @@ export class Observer {
           }
           const first = await peekCwd(join(dir, name));
           let wt: WorktreeRef | null = exactWt;
-          let note: string | null = exactWt ? "carpeta de proyecto donde se encontró" : null;
+          let note: string | null = exactWt ? tr("carpeta de proyecto donde se encontró") : null;
           if (first) {
             const o = await this.ownerOf(s, first);
             if (!o.keep) {
@@ -409,7 +410,7 @@ export class Observer {
               continue;
             }
             wt = o.wt;
-            note = o.wt ? null : WHY[o.why] ?? null;
+            note = o.wt ? null : WHY[o.why] ? tr(WHY[o.why]) : null;
           }
           e = { id, wt, dir, note, checkedCwd: "", procSig: "", main: this.file(join(dir, name)), subs: new Map(), attributed: Boolean(first), seenInDir: true, sig: "", view: null, dirty: true };
           s.sessions.set(ek, e);
@@ -585,7 +586,7 @@ export class Observer {
         return;
       }
       e.wt = o.wt;
-      e.note = o.wt ? null : WHY[o.why] ?? null;
+      e.note = o.wt ? null : WHY[o.why] ? tr(WHY[o.why]) : null;
       e.attributed = true;
       e.dirty = true;
     }
@@ -594,7 +595,7 @@ export class Observer {
       // A session can `cd`: it keeps the worktree it started in, but says so when it is no longer inside it.
       e.checkedCwd = cur;
       const o = cur === first ? null : await this.ownerOf(s, cur);
-      const note = o && o.wt?.id !== e.wt.id ? "El cwd inicial estaba en este worktree; el cwd actual ya no está en él (la sesión cambió de carpeta)." : null;
+      const note = o && o.wt?.id !== e.wt.id ? tr("El cwd inicial estaba en este worktree; el cwd actual ya no está en él (la sesión cambió de carpeta).") : null;
       if (note !== e.note) {
         e.note = note;
         e.dirty = true;

@@ -2,9 +2,11 @@
 
 **English** · [Castellano](README.es.md)
 
+**A project by [MateLabs](https://matelabs.site).**
+
 A desktop IDE (Electron + React + TypeScript) built around Claude Code: integrated terminal, files, git branches, GitHub, notes and Claude Code agents.
 
-> Version 0.1.0, early development. The user interface is currently in Spanish only; the labels below are translated.
+> Version 0.1.0, early development. The interface is available in Spanish (default) and English.
 
 ## Getting started
 

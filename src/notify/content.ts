@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.ts";
 import { CONTEXT_VERY_HIGH, scrub } from "./events";
 import type { NotificationEvent, NotificationKind } from "./types";
 
@@ -7,8 +8,8 @@ import type { NotificationEvent, NotificationKind } from "./types";
 
 export interface Content { title: string; body: string }
 
-const base = (p: string) => p.split(/[\\/]/).filter(Boolean).slice(-1)[0] ?? "proyecto";
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const base = (p: string) => p.split(/[\\/]/).filter(Boolean).slice(-1)[0] ?? t("proyecto");
+const alts = (n: number) => (n === 1 ? t("1 alternativa") : t("{n} alternativas", { n }));
 const uniq = <T,>(xs: (T | undefined)[]): T[] => [...new Set(xs.filter((x): x is T => x !== undefined))];
 const join = (parts: (string | undefined | false)[]) => parts.filter(Boolean).join(" · ");
 
@@ -19,20 +20,20 @@ export function contentFor(kind: NotificationKind | "summary", events: Notificat
   const agents = uniq(events.map((x) => x.agentLabel));
   switch (kind) {
     case "decision":
-      return { title: n === 1 ? "Decisión pendiente" : `${n} decisiones pendientes`, body: join([project, agents[0] && `agente ${agents[0]}`, n === 1 && e.alternatives ? plural(e.alternatives, "alternativa", "alternativas") : undefined, preview && n === 1 && e.preview ? `«${e.preview}»` : undefined]) };
+      return { title: n === 1 ? t("Decisión pendiente") : t("{n} decisiones pendientes", { n }), body: join([project, agents[0] && t("agente {name}", { name: agents[0] }), n === 1 && e.alternatives ? alts(e.alternatives) : undefined, preview && n === 1 && e.preview ? `«${e.preview}»` : undefined]) };
     case "decision-reminder":
-      return { title: n === 1 ? "Decisión pospuesta: vuelve a requerir tu atención" : `${n} decisiones pospuestas vuelven a requerir tu atención`, body: join([project, agents[0] && agents[0] !== "—" && `agente ${agents[0]}`, n === 1 && e.alternatives ? plural(e.alternatives, "alternativa", "alternativas") : undefined, e?.confidence === "inferred" && "posible pregunta, no confirmada", preview && n === 1 && e.preview ? `«${e.preview}»` : undefined]) };
+      return { title: n === 1 ? t("Decisión pospuesta: vuelve a requerir tu atención") : t("{n} decisiones pospuestas vuelven a requerir tu atención", { n }), body: join([project, agents[0] && agents[0] !== "—" && t("agente {name}", { name: agents[0] }), n === 1 && e.alternatives ? alts(e.alternatives) : undefined, e?.confidence === "inferred" && t("posible pregunta, no confirmada"), preview && n === 1 && e.preview ? `«${e.preview}»` : undefined]) };
     case "possible-question":
-      return { title: n === 1 ? "Posible pregunta (inferida)" : `${n} posibles preguntas (inferidas)`, body: join([project, agents[0] && `agente ${agents[0]}`, "no confirmada", preview && n === 1 && e.preview ? `«${e.preview}»` : undefined]) };
+      return { title: n === 1 ? t("Posible pregunta (inferida)") : t("{n} posibles preguntas (inferidas)", { n }), body: join([project, agents[0] && t("agente {name}", { name: agents[0] }), t("no confirmada"), preview && n === 1 && e.preview ? `«${e.preview}»` : undefined]) };
     case "error":
-      return { title: n === 1 ? "Error de ejecución" : `${n} errores de ejecución`, body: join([project, agents[0] && `agente ${agents[0]}`, "falló la ejecución del agente"]) };
+      return { title: n === 1 ? t("Error de ejecución") : t("{n} errores de ejecución", { n }), body: join([project, agents[0] && t("agente {name}", { name: agents[0] }), t("falló la ejecución del agente")]) };
     case "run-finished":
-      return { title: n === 1 ? "Ejecución finalizada" : `${n} ejecuciones finalizadas`, body: join([project, "el estado oficial de la tarea no cambió"]) };
-    case "context-high": return { title: e?.contextTokens && e.contextTokens >= CONTEXT_VERY_HIGH ? "Contexto muy largo en una sesión" : "Contexto largo en una sesión", body: join([project, e?.contextTokens ? `~${Math.round(e.contextTokens / 1000)}k tokens` : undefined, "conviene cerrarla y seguir en una nueva con un resumen (/compact o un handoff)"]) };
-    case "info-session": return { title: n === 1 ? "Sesión iniciada" : `${n} sesiones iniciadas`, body: project };
-    case "info-agent": return { title: n === 1 ? "Agente iniciado" : `${n} agentes iniciados`, body: join([project, agents[0]]) };
-    case "info-resolved": return { title: n === 1 ? "Pregunta resuelta" : `${n} preguntas resueltas`, body: project };
-    case "summary": return { title: "Novedades mientras no molestabas", body: extra ?? "" };
+      return { title: n === 1 ? t("Ejecución finalizada") : t("{n} ejecuciones finalizadas", { n }), body: join([project, t("el estado oficial de la tarea no cambió")]) };
+    case "context-high": return { title: e?.contextTokens && e.contextTokens >= CONTEXT_VERY_HIGH ? t("Contexto muy largo en una sesión") : t("Contexto largo en una sesión"), body: join([project, e?.contextTokens ? `~${Math.round(e.contextTokens / 1000)}k tokens` : undefined, t("conviene cerrarla y seguir en una nueva con un resumen (/compact o un handoff)")]) };
+    case "info-session": return { title: n === 1 ? t("Sesión iniciada") : t("{n} sesiones iniciadas", { n }), body: project };
+    case "info-agent": return { title: n === 1 ? t("Agente iniciado") : t("{n} agentes iniciados", { n }), body: join([project, agents[0]]) };
+    case "info-resolved": return { title: n === 1 ? t("Pregunta resuelta") : t("{n} preguntas resueltas", { n }), body: project };
+    case "summary": return { title: t("Novedades mientras no molestabas"), body: extra ?? "" };
   }
 }
 
