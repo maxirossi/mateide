@@ -1,3 +1,4 @@
+import { getLang } from "../../i18n/index.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
@@ -107,7 +108,7 @@ export function startAnalysis(sender: WebContents, root: string, req: DiagramReq
       jobs.delete(jobId);
     }
   });
-  worker.postMessage({ root, req });
+  worker.postMessage({ lang: getLang(), root, req });
   // cancelling terminates the worker: report it ourselves (the worker cannot)
   const origStop = job.stop;
   job.stop = () => {

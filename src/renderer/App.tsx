@@ -37,6 +37,10 @@ import { StatusProvider } from "./Status";
 import { SwitchDialog } from "./SwitchDialog";
 import { TerminalPanel, type TerminalHandle } from "./Terminal";
 import { setPref } from "./theme";
+import { t } from "../i18n/index.ts";
+import { useLang } from "../i18n/useLang.ts";
+import { AboutDialog } from "./About";
+import { LangButton } from "./LangButton";
 import { ThemeButton } from "./ThemeButton";
 import { ToastHost, pushToast } from "./Toasts";
 
@@ -103,6 +107,8 @@ export function App() {
   const [snapshot, setSnapshot] = useState<RepoSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [section, setSection] = useState<Section>("files");
+  useLang();
+  const [aboutOpen, setAboutOpen] = useState(false);
   /** Bumped when the user accepts the "install MateIDE agents" offer; the Agentes screen then asks for confirmation. */
   const [agentsInstallReq, setAgentsInstallReq] = useState(0);
   const offeredAgents = useRef(new Set<string>());
@@ -354,6 +360,7 @@ export function App() {
     "theme:dark": () => void setPref("dark"),
     "theme:matrix": () => void setPref("matrix"),
     "theme:system": () => void setPref("system"),
+    "help:about": () => setAboutOpen(true),
   };
   useEffect(() => window.mate.onMenuAction((action) => menuHandlers.current[action]?.()), []);
 
@@ -465,7 +472,14 @@ export function App() {
             </button>
           </li>
         </ul>
-        <div className="nav-foot"><ThemeButton /></div>
+        <div className="nav-foot">
+          <ThemeButton />
+          <LangButton />
+          <button className="theme-btn" onClick={() => setAboutOpen(true)} title={t("Acerca de MateIDE")}>
+            <span className="nav-icon">ⓘ</span>
+            <span className="nav-label">{t("Acerca de MateIDE")}</span>
+          </button>
+        </div>
       </nav>
       <div className={`content ${termDock === "right" ? "dock-right" : ""}`}>
         <div className="content-main" style={{ display: termMax && termOpen && termDock === "right" ? "none" : undefined }}>
@@ -553,6 +567,7 @@ export function App() {
     </div>
     {prefsOpen && <NotifyPrefsDialog root={root} api={notify} onClose={() => setPrefsOpen(false)} />}
     <ToastHost />
+    {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
     <NotesCapture root={snapshot?.root ?? ""} branch={branchName} onQuote={(text) => { setTermOpen(true); if (!termRef.current?.quote(text)) pushToast({ title: "No hay una terminal abierta", body: "Abrí una terminal (o una sesión de Claude) y volvé a citar.", tone: "warn" }); }} />
     </StatusProvider>
     </ContinueContext.Provider>

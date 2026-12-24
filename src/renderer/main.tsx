@@ -5,6 +5,9 @@ import "./styles.css";
 import "./themes/matrix.css";
 import "./themes/skins.css";
 import { initTheme } from "./theme";
+import { setLang } from "../i18n/index.ts";
 
 initTheme();
+setLang(window.mate.initialLang);
+window.mate.onLangChanged(setLang);
 createRoot(document.getElementById("root")!).render(<App />);

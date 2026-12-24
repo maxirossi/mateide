@@ -1,7 +1,18 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { MateApi, TermEvent } from "../shared";
 
+// Read before the page renders, so it never paints in the wrong language.
+const boot = ipcRenderer.sendSync("app:boot") as { lang: MateApi["initialLang"]; version: string };
+
 const api: MateApi = {
+  initialLang: boot.lang,
+  version: boot.version,
+  setLang: (lang) => ipcRenderer.invoke("lang:set", lang),
+  onLangChanged: (cb) => {
+    const h = (_e: unknown, lang: Parameters<typeof cb>[0]) => cb(lang);
+    ipcRenderer.on("lang:changed", h);
+    return () => ipcRenderer.removeListener("lang:changed", h);
+  },
   claudeAccount: () => ipcRenderer.invoke("claude:account"),
   pickRepo: () => ipcRenderer.invoke("repo:pick"),
   loadRepo: (root, ref) => ipcRenderer.invoke("repo:load", root, ref ?? null),

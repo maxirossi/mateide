@@ -536,6 +536,10 @@ export type DbAskResult = { ok: true; plan: string; query: string; table?: strin
 export interface ClaudeAccount { loggedIn: boolean; email: string | null; org: string | null; plan: string | null; method: string | null }
 
 export interface MateApi {
+  initialLang: "es" | "en";
+  version: string;
+  setLang(lang: "es" | "en"): Promise<void>;
+  onLangChanged(cb: (lang: "es" | "en") => void): () => void;
   /** null when the CLI is missing or cannot say. */
   claudeAccount(): Promise<ClaudeAccount | null>;
   pickRepo(): Promise<LoadResult | null>;

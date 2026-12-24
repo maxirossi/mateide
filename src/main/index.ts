@@ -7,6 +7,7 @@ import { bundledAgents, installAgents, listAgents, repoHasNoAgents } from "./age
 import { addNote, closeDb, deleteNote, listNotes, openDb, reorderNotes, noteText, setNotePrivate, updateNote } from "./db";
 import { approvePr, mergePr, prFileDiff, githubState, prDetail, refreshGithub, startGithubWatcher, stopGithubWatcher } from "./github";
 import { buildMenuTemplate, type MenuAction } from "./menu";
+import { setLang, toLang, type Lang } from "../i18n/index.ts";
 import { assistantDelete, assistantGet, assistantList, assistantSend, assistantStop, stopAssistant } from "./assistant";
 import { listCatalog } from "./catalog";
 import { checkHealth } from "./health";
@@ -38,7 +39,7 @@ app.setPath("userData", process.env.MATEIDE_USER_DATA || join(app.getPath("appDa
 
 const settingsPath = () => join(app.getPath("userData"), "settings.json");
 
-type Settings = { lastRepo?: string; agentsOfferDismissed?: string[]; zoom?: number };
+type Settings = { lastRepo?: string; agentsOfferDismissed?: string[]; zoom?: number; lang?: Lang };
 
 function readSettings(): Settings {
   try {
@@ -124,10 +125,19 @@ function createWindow(fresh = false, repo?: string): void {
   }
 }
 
+/** Saves the language, rebuilds the menu and tells every window. */
+function changeLang(lang: Lang): void {
+  setLang(lang);
+  writeSettings({ lang });
+  installMenu();
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send("lang:changed", lang);
+}
+
 /** The top menu; actions that belong to the page (terminal, open repo) are sent to the focused window. */
 function installMenu(): void {
   const send = (action: MenuAction) => {
     if (action === "window:new") return createWindow(true);
+    if (action === "lang:es" || action === "lang:en") return changeLang(action === "lang:en" ? "en" : "es");
     const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
     if (win && !win.isDestroyed()) win.webContents.send("app:menu", action);
   };
@@ -135,11 +145,14 @@ function installMenu(): void {
 }
 
 app.whenReady().then(() => {
+  setLang(toLang(readSettings().lang));
+  ipcMain.on("app:boot", (e) => (e.returnValue = { lang: toLang(readSettings().lang), version: app.getVersion() }));
+  ipcMain.handle("lang:set", (_e, value) => changeLang(toLang(value)));
   installMenu();
   if (process.platform === "darwin") app.dock?.setIcon(ICON);
   openDb(join(app.getPath("userData"), "mateide.sqlite"));
   ipcMain.handle("open:external", async (_e, url: string) => {
-    if (typeof url === "string" && url.startsWith("https://github.com/")) await shell.openExternal(url);
+    if (typeof url === "string" && (url.startsWith("https://github.com/") || url === "https://matelabs.site")) await shell.openExternal(url);
   });
   ipcMain.handle("claude:account", () => claudeAccount());
   ipcMain.handle("live:tasks", (_e, root) => liveTasks(String(root)));
