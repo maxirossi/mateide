@@ -1,62 +1,148 @@
 # MateIDE
 
-**English** · [Castellano](README.es.md)
+**English** · [Castellano](./README.es.md)
 
-**A project by [MateLabs](https://matelabs.site).**
+MateIDE is a desktop IDE for working with Claude Code. Follow several sessions, see which agent needs an answer, and review changes alongside your terminal and Git worktrees.
 
-A desktop IDE (Electron + React + TypeScript) built around Claude Code: integrated terminal, files, git branches, GitHub, notes and Claude Code agents.
+**Install from source** · [Linux](#linux) · [macOS](#macos) · [Windows](#windows) · [First run](#first-run) · [Troubleshooting](#troubleshooting)
 
-> Version 0.1.0, early development. The interface is available in Spanish (default) and English.
+Early development · Spanish (default) and English interface · [MIT](./LICENSE) · [MateLabs](https://matelabs.site/)
 
-## Getting started
+## Before you start
 
-```bash
+These instructions start the Electron app in development mode. Choose your OS below and follow only that section. You can try the file browser and terminal before setting up Claude Code or GitHub.
+
+Install [Node.js LTS with npm](https://nodejs.org/en/download) and reopen your terminal. The integrated terminal uses `node-pty`, a native module that `npm install` rebuilds for Electron. That is why you need Python and C++ build tools.
+
+~~~text
+node --version
+npm --version
+~~~
+
+> The macOS and Windows steps follow the [native build requirements](https://github.com/nodejs/node-gyp#installation). End-to-end compatibility with MateIDE on those systems is unverified.
+
+## Linux
+
+On **Ubuntu or Debian**, open a terminal in your desktop session and install Git and the compiler toolchain.
+
+~~~bash
+sudo apt update
+sudo apt install git python3 build-essential
+~~~
+
+On **Fedora**, use this command instead.
+
+~~~bash
+sudo dnf install git python3 make gcc-c++
+~~~
+
+On either distribution, run the following as your regular user.
+
+~~~bash
+git clone https://github.com/maxirossi/mateide.git
+cd mateide
 npm install
-npm run dev            # on Linux without the Chromium sandbox: npm run dev:nosandbox
+npm run dev
+~~~
+
+Optional desktop shortcut — after closing the app, run this from the repository root.
+
+~~~bash
+npm run install:desktop
+~~~
+
+## macOS
+
+Open Terminal and install the Xcode Command Line Tools for Git, Clang and Make. Skip this step if they are already installed.
+
+~~~bash
+xcode-select --install
+~~~
+
+Wait for installation to finish. Check `python3 --version`. If it fails, install [Python 3 for macOS](https://www.python.org/downloads/macos/). Then start MateIDE.
+
+~~~bash
+git clone https://github.com/maxirossi/mateide.git
+cd mateide
+npm install
+npm run dev
+~~~
+
+## Windows
+
+1. Install [Git for Windows](https://git-scm.com/download/win) and [Python 3](https://www.python.org/downloads/windows/). Make Python available on your PATH.
+2. Install [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022). Select **Desktop development with C++**, including MSVC and the Windows SDK.
+3. Open a new **PowerShell** window. Check `git --version` and `python --version`, then run these commands.
+
+~~~powershell
+git clone https://github.com/maxirossi/mateide.git
+cd mateide
+npm install
+npm run dev
+~~~
+
+## First run
+
+1. Wait for the MateIDE window to open. Keep the terminal that started it open.
+2. Open a local Git repository you trust. Try the file search with **Ctrl+P** or browse the file tree.
+3. Open the integrated terminal and run `git status`. Check that you see the expected branch.
+4. To start again later, open a terminal in the cloned `mateide` folder and run `npm run dev`.
+
+### Optional integrations
+
+**Claude Code** — Follow the [setup guide for your OS](https://code.claude.com/docs/en/setup). Run `claude --version`, then `claude` in a trusted project and complete sign-in if prompted. MateIDE uses your local CLI for AI requests. It does not call a model API directly.
+
+**GitHub** — Install [GitHub CLI](https://cli.github.com/) to view and review pull requests. If you are already signed in, skip the first command.
+
+~~~text
+gh auth login
+gh auth status
+~~~
+
+Restart MateIDE after installing either CLI so the app picks up your updated PATH.
+
+## Working in MateIDE
+
+- **Terminal and files** — Split shells across tabs, pin file previews and type `@` to find agents or npm scripts.
+- **Agents** — Use `mate-help`, `mate-backend`, `mate-frontend`, `mate-test` or your repository’s agents. Inside Claude Code, type `@@` to see project agents.
+- **Mission Control and Decision Center** — Track active sessions, errors and pending questions. Draft or snooze a reply before choosing whether to send it to the terminal.
+- **Flows and Live Tasks** — Inspect the agent graph and session timeline. Review prompts and token usage from local Claude Code transcripts.
+- **Git and GitHub** — Inspect a branch without switching, organize worktrees into workspaces, compare diffs and review pull requests.
+- **Notes and project context** — Save snippets in local SQLite, inspect project memory, browse skills and hooks, and check configuration.
+- **Diagrams and database** — Explore code relationships and infer schemas from SQL migrations or `schema.prisma` without connecting to the database. Semantic code analysis covers JavaScript and TypeScript.
+
+> Switching branches, pulling changes, creating worktrees and installing agents in `.claude/agents/` can modify the repository. Terminal commands and agents run with your user permissions.
+
+## Troubleshooting
+
+| Symptom | What to try |
+| --- | --- |
+| `node-gyp` cannot find Python or a compiler | Check the prerequisites for your OS, reopen the terminal and rerun `npm install`. |
+| `NODE_MODULE_VERSION` mismatch after an update | Close MateIDE, run `npm run rebuild:native` in its root folder and restart with `npm run dev`. |
+| Windows reports `MSB8040` | In Visual Studio Installer, select **Modify → Individual components** and install the [Spectre libraries](https://github.com/microsoft/node-pty#windows) matching your compiler and architecture. |
+| PowerShell blocks `npm.ps1` | Use `npm.cmd install` and `npm.cmd run dev`. |
+| Linux reports a Chromium sandbox error | Check your distribution’s user namespace policy. Avoid disabling the sandbox for normal use. |
+| `claude` or `gh` is missing | Check the command in the same shell that starts MateIDE. Reopen the shell after changing PATH. |
+
+## Development
+
+Run these checks from the MateIDE repository. The last command runs the notes tests as an example.
+
+~~~bash
 npm run typecheck
 npm run build
-```
+npm run test:notes
+~~~
 
-`node-pty` is a native module: `npm install` rebuilds it for Electron (`postinstall`) and needs `python3`, `make` and `g++`. To rebuild it again: `npm run rebuild:native`. On Linux, `npm run install:desktop` creates a desktop launcher.
+Use `npm run` to list all scripts. Module tests follow the pattern `npm run test:<name>` (`notes`, `observe`, `attention`, `mission`, `decisions`, `notifications`, `prompts`, `workspaces`, `zoom`, `diagrams`, `database`).
 
-The AI features use your own `claude` CLI, and the GitHub features use `gh`.
+- `src/main/` — Electron main process, IPC and system integrations.
+- `src/preload/index.ts` — Bridge to `window.mate`.
+- `src/renderer/` — React interface.
+- `src/shared.ts` — Shared TypeScript types.
 
-## Features
-
-- **Files:** repository tree (respects `.gitignore`, hides credential files), preview and pinned tabs, `Ctrl+P` to search.
-- **Terminal:** real shells (node-pty + xterm.js) in a bottom or side panel, with tabs and splits. `` Ctrl+` `` shows or hides it. Command suggestions and an `@` launcher for agents and `npm` scripts. Claude tabs resume their conversation when the app reopens.
-- **Git and branches:** repository status, branch picker (checkout, or a read-only view that leaves your folder untouched), fast-forward from the remote, worktrees.
-- **GitHub:** your PRs and those waiting for your review (through `gh`), details and diff, approve and merge.
-- **Notes:** snippets saved from any screen or the terminal, stored in local SQLite, optionally marked private.
-- **Agents:** lists MateIDE's four agents (`mate-help`, `mate-backend`, `mate-frontend`, `mate-test`) and the repository's own, and runs them with `claude --agent <name>`. Inside Claude Code, `@@` offers the repository's agents.
-- **Mission Control:** what is running, what is waiting for an answer, errors and recent activity.
-- **Decision Center:** pending agent questions and manual decisions, with priority, snoozing and drafts. Sending an answer to the terminal is opt-in.
-- **Notifications:** status bar bell, system notifications, focus and do-not-disturb modes, per-repository preferences.
-- **Workspaces:** cards on top of git worktrees: adopt, create, repair, diagnose before cleaning up, archive.
-- **Flows and Live Tasks:** Claude Code sessions with their agent graph, timeline and live state.
-- **Token usage and prompt history:** read from Claude Code's local transcripts.
-- **Assistant, Memory, Catalog and Health:** read-only chat about the repository, Claude Code's project memory, the skills, commands and hooks the repository defines, and a configuration check.
-- **Diagrams:** code and architecture maps built by static analysis, with evidence for every node and edge. Semantic analysis covers JavaScript and TypeScript only.
-- **Database:** schema reconstructed statically from SQL migrations and `schema.prisma`. It never connects to a database.
-
-The [Spanish README](README.es.md) describes each module and its limits in detail.
-
-## Guarantees
-
-- MateIDE calls no model API itself: AI always goes through your `claude` CLI.
-- It only reads your repository, with explicit exceptions: switching branches (checkout or worktree), fast-forward pulls, and the actions you trigger yourself (such as installing the MateIDE agents into `.claude/agents/`).
-
-## Project layout
-
-- `src/main/`: main process (window, IPC, terminal, git, GitHub, notes).
-- `src/preload/index.ts`: exposes `window.mate`.
-- `src/renderer/`: React interface.
-- `src/shared.ts`: shared types.
-
-## Tests
-
-Each module has its own script: `npm run test:<name>`, where `<name>` is `notes`, `observe`, `attention`, `mission`, `decisions`, `notifications`, `prompts`, `workspaces`, `zoom`, `diagrams` or `database`.
+[Report an issue](https://github.com/maxirossi/mateide/issues) with your OS, Node.js version, failing command and error message. Remove secrets and private project data first.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](./LICENSE) · [MateLabs](https://matelabs.site/)

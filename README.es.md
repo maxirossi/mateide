@@ -1,110 +1,148 @@
 # MateIDE
 
-[English](README.md) · **Castellano**
+[English](./README.md) · **Castellano**
 
-**Un proyecto de [MateLabs](https://matelabs.site).**
+MateIDE es un IDE de escritorio para trabajar con Claude Code. Seguí varias sesiones, identificá qué agente necesita una respuesta y revisá los cambios junto a tu terminal y tus worktrees de Git.
 
-IDE de escritorio (Electron + React + TypeScript) para los proyectos de MateLabs: terminal integrada, archivos con pestañas, git y ramas, GitHub, notas y agentes de Claude Code.
+**Instalación desde el código fuente** · [Linux](#linux) · [macOS](#macos) · [Windows](#windows) · [Primer inicio](#primer-inicio) · [Problemas frecuentes](#problemas-frecuentes)
 
-## Ejecutar
+En desarrollo inicial · Interfaz en castellano (predeterminado) e inglés · [MIT](./LICENSE) · [MateLabs](https://matelabs.site/)
 
-```bash
+## Antes de empezar
+
+Estos pasos abren la aplicación de Electron en modo de desarrollo. Seguí solo la sección de tu sistema operativo. Podés probar el explorador de archivos y la terminal antes de configurar Claude Code o GitHub.
+
+Instalá [Node.js LTS con npm](https://nodejs.org/es/download) y volvé a abrir la terminal. La terminal integrada usa `node-pty`, un módulo nativo que `npm install` recompila para Electron. Por eso necesitás Python y herramientas de compilación de C++.
+
+~~~text
+node --version
+npm --version
+~~~
+
+> Los pasos para macOS y Windows siguen los [requisitos de compilación nativa](https://github.com/nodejs/node-gyp#installation). Falta confirmar el funcionamiento completo de MateIDE en esos sistemas.
+
+## Linux
+
+En **Ubuntu o Debian**, abrí una terminal desde tu escritorio e instalá Git y las herramientas de compilación.
+
+~~~bash
+sudo apt update
+sudo apt install git python3 build-essential
+~~~
+
+En **Fedora**, usá este comando en su lugar.
+
+~~~bash
+sudo dnf install git python3 make gcc-c++
+~~~
+
+En ambas distribuciones, ejecutá estos comandos con tu usuario habitual.
+
+~~~bash
+git clone https://github.com/maxirossi/mateide.git
+cd mateide
 npm install
-npm run dev            # en Linux sin sandbox de Chromium: npm run dev:nosandbox
+npm run dev
+~~~
+
+Para crear un acceso directo opcional, cerrá la aplicación y ejecutá este comando desde la raíz del repositorio.
+
+~~~bash
+npm run install:desktop
+~~~
+
+## macOS
+
+Abrí Terminal e instalá las herramientas de línea de comandos de Xcode para disponer de Git, Clang y Make. Si ya las tenés, omití este paso.
+
+~~~bash
+xcode-select --install
+~~~
+
+Esperá a que termine la instalación. Probá `python3 --version`. Si falla, instalá [Python 3 para macOS](https://www.python.org/downloads/macos/). Después iniciá MateIDE.
+
+~~~bash
+git clone https://github.com/maxirossi/mateide.git
+cd mateide
+npm install
+npm run dev
+~~~
+
+## Windows
+
+1. Instalá [Git para Windows](https://git-scm.com/download/win) y [Python 3](https://www.python.org/downloads/windows/). Agregá Python al PATH.
+2. Instalá [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022). Elegí **Desarrollo para el escritorio con C++** e incluí MSVC y el SDK de Windows.
+3. Abrí una ventana nueva de **PowerShell**. Comprobá `git --version` y `python --version`, y ejecutá estos comandos.
+
+~~~powershell
+git clone https://github.com/maxirossi/mateide.git
+cd mateide
+npm install
+npm run dev
+~~~
+
+## Primer inicio
+
+1. Esperá a que aparezca la ventana de MateIDE. Dejá abierta la terminal desde la que lo iniciaste.
+2. Abrí un repositorio Git local de confianza. Buscá un archivo con **Ctrl+P** o recorré el árbol de archivos.
+3. Abrí la terminal integrada y ejecutá `git status`. Verificá que aparezca la rama correcta.
+4. Para volver a abrir la aplicación, iniciá una terminal en la carpeta `mateide` que clonaste y ejecutá `npm run dev`.
+
+### Integraciones opcionales
+
+**Claude Code** — Seguí la [guía de instalación para tu sistema](https://code.claude.com/docs/es/setup). Ejecutá `claude --version` y después `claude` en un proyecto de confianza. Iniciá sesión si te lo pide. MateIDE usa tu CLI local para las consultas de IA, sin llamar directamente a la API del modelo.
+
+**GitHub** — Instalá [GitHub CLI](https://cli.github.com/) para consultar y revisar pull requests. Si ya iniciaste sesión, omití el primer comando.
+
+~~~text
+gh auth login
+gh auth status
+~~~
+
+Reiniciá MateIDE después de instalar cualquiera de las dos herramientas para que reconozca el PATH actualizado.
+
+## Trabajar en MateIDE
+
+- **Terminal y archivos** — Dividí la terminal en paneles, fijá vistas previas y escribí `@` para buscar agentes o scripts de npm.
+- **Agentes** — Usá `mate-help`, `mate-backend`, `mate-frontend`, `mate-test` o los agentes del repositorio. Dentro de Claude Code, escribí `@@` para ver los del proyecto.
+- **Mission Control y Decision Center** — Consultá sesiones activas, errores y preguntas pendientes. Podés posponer una respuesta o guardar un borrador antes de decidir si lo enviás a la terminal.
+- **Flows y Live Tasks** — Explorá el grafo de agentes y la cronología de cada sesión. Consultá los prompts y el consumo de tokens a partir de las transcripciones locales de Claude Code.
+- **Git y GitHub** — Inspeccioná otra rama sin cambiar la actual, organizá worktrees en espacios de trabajo, compará cambios y revisá pull requests.
+- **Notas y contexto** — Guardá fragmentos en SQLite local, revisá la memoria del proyecto, explorá skills y hooks, y comprobá la configuración.
+- **Diagramas y base de datos** — Explorá relaciones entre archivos y reconstruí esquemas desde migraciones SQL o `schema.prisma` sin conectarte a la base. El análisis semántico cubre JavaScript y TypeScript.
+
+> Cambiar de rama, traer cambios, crear worktrees e instalar agentes en `.claude/agents/` puede modificar el repositorio. Los comandos y agentes de la terminal se ejecutan con los permisos de tu usuario.
+
+## Problemas frecuentes
+
+| Síntoma | Qué hacer |
+| --- | --- |
+| `node-gyp` no encuentra Python o el compilador | Revisá los requisitos de tu sistema, abrí otra terminal y repetí `npm install`. |
+| Aparece `NODE_MODULE_VERSION` después de actualizar | Cerrá MateIDE, ejecutá `npm run rebuild:native` en la raíz de MateIDE y reiniciá con `npm run dev`. |
+| Windows muestra `MSB8040` | En Visual Studio Installer, elegí **Modificar → Componentes individuales** e instalá las [bibliotecas Spectre](https://github.com/microsoft/node-pty#windows) correspondientes a tu compilador y arquitectura. |
+| PowerShell bloquea `npm.ps1` | Usá `npm.cmd install` y `npm.cmd run dev`. |
+| Linux informa un error del sandbox de Chromium | Revisá la política de espacios de nombres de usuario de tu distribución. Evitá desactivar el sandbox para el uso habitual. |
+| No se encuentra `claude` o `gh` | Probá el comando en la misma terminal desde la que iniciás MateIDE. Volvé a abrirla después de cambiar el PATH. |
+
+## Desarrollo
+
+Ejecutá estas comprobaciones desde el repositorio de MateIDE. El último comando corre las pruebas del módulo de notas como ejemplo.
+
+~~~bash
 npm run typecheck
 npm run build
-```
+npm run test:notes
+~~~
 
-`node-pty` es un módulo nativo: `npm install` lo recompila para Electron (`postinstall`) y necesita `python3`, `make` y `g++`. Para rehacerlo: `npm run rebuild:native`. `npm run install:desktop` crea el lanzador de escritorio en Linux.
+Usá `npm run` para listar todos los scripts. Las pruebas por módulo siguen el formato `npm run test:<nombre>` (`notes`, `observe`, `attention`, `mission`, `decisions`, `notifications`, `prompts`, `workspaces`, `zoom`, `diagrams`, `database`).
 
-## Qué trae
+- `src/main/` — Proceso principal de Electron, IPC e integraciones del sistema.
+- `src/preload/index.ts` — Puente a `window.mate`.
+- `src/renderer/` — Interfaz React.
+- `src/shared.ts` — Tipos compartidos de TypeScript.
 
-- **Archivos:** árbol del repo (respeta `.gitignore`, no muestra credenciales), pestañas de vista previa/fijas, `Ctrl+P` para buscar.
-- **Terminal:** shells reales (node-pty + xterm.js) en un panel inferior o lateral, varias pestañas y división. `` Ctrl+` `` muestra/oculta. Sugerencias de comandos y lanzador `@`.
-- **Git y ramas:** estado del repo, selector de ramas (checkout o vista de solo lectura sin tocar la carpeta), fast-forward desde el remoto, worktrees.
-- **GitHub:** tus PRs y los que esperan tu revisión (vía `gh`), detalle y diff, aprobar y mergear.
-- **Notas:** fragmentos guardados desde cualquier pantalla o la terminal (SQLite local).
-- **Agentes:** muestra los 4 agentes de MateIDE (estado instalado/no en el repo) y los propios del repo, y los invoca con `claude --agent <nombre>` en una terminal. El botón **Instalar agentes MateIDE** copia las plantillas de `resources/agents/` a `.claude/agents/` del repo abierto: solo cuando lo pedís, sin pisar archivos existentes (sobrescribir pide confirmación) y no disponible al mirar una rama sin checkout.
-  - `mate-help`: orquestador. Descompone el pedido y delega con la herramienta Agent; no escribe código.
-  - `mate-backend` / `mate-frontend`: implementan en su área; detectan el stack leyendo el repo.
-  - `mate-test`: escribe y ejecuta tests; no modifica código de producción.
-
-Dentro de Claude Code, el `@` simple es de Claude (archivos); con **`@@`** MateIDE ofrece los agentes del repo y al elegir uno escribe `@agent-<nombre> ` en el cuadro de Claude (no ejecuta nada). Los agentes tienen que estar en `.claude/agents/` y Claude tiene que haberse iniciado después de crearlos.
-
-El lanzador `@` al inicio de una línea de la terminal busca agentes y scripts de `npm`; al pulsar Enter arma el comando real, por ejemplo `claude --agent mate-help 'texto'`.
-- **Mission Control:** resumen de lo que corre, lo que espera respuesta, errores y actividad reciente.
-- **Decision Center:** las preguntas pendientes de los agentes y decisiones manuales, con prioridad, posponer y borradores. Enviar una respuesta a la terminal es opt-in.
-- **Notificaciones:** campana en la barra de estado, avisos del sistema con la ventana en segundo plano, modo foco / no molestar y preferencias por repo.
-- **Workspaces:** fichas sobre los worktrees de git: adoptar, crear, reparar, diagnosticar antes de limpiar y archivar (no borra código).
-- **Gasto de tokens** e **Historial de prompts:** leídos de los transcripts locales de Claude Code.
-- **Barra de estado:** muestra con qué cuenta de Claude Code estás (`claude auth status`).
-- **Flujos:** sesiones de Claude Code del repo (en curso o con delegaciones a agentes) con su **grafo** (turno → agentes y herramientas, coloreado por tipo de agente, con tokens/duración y marcas de las delegaciones más caras) y su **timeline**. Cada delegación se clasifica por motivo inferido (exploración, verificador, en paralelo, individual), filtrable. Botón para retomar la sesión en una terminal.
-- **Live Tasks:** árbol sesión → agentes → subagentes del repo y sus worktrees, con estado, actividad, orden por columna y filtros. Marca las sesiones que esperan una decisión (confirmada o «posible», si se infiere del texto). Se puede detener, retomar, ver el flujo o **Seguir en sesión nueva** (abre Claude con un resumen pegado, sin enviarlo).
-- **Asistente:** chat sobre el repo. Cada respuesta es una corrida de `claude -p` en la carpeta del repo, en solo lectura (Read/Grep/Glob; sin Bash ni edición, y sin leer archivos que parezcan secretos), que lee el código y los docs y cita los archivos. Las conversaciones se guardan por repo en la carpeta de datos de la app y continúan la misma sesión de Claude.
-- **Memoria:** la memoria que Claude Code guarda para el proyecto (`~/.claude/projects/<repo>/memory`), con índice, búsqueda y filtro por tipo. Solo lectura.
-- **Catálogo:** skills, comandos y hooks que define el repo (`.claude/`) con su uso real en las sesiones (cuántas veces, cuándo, con qué argumentos); marca los hooks sin cablear en `settings.json` y los que nunca se usaron.
-- **Salud:** revisión de solo lectura de las herramientas (git, gh, claude) y de la configuración de Claude Code del repo (CLAUDE.md, agentes, comandos, skills, hooks, memoria); cada hallazgo abre el archivo.
-
-## Notas
-
-Una nota se puede **marcar como privada** (menú de la nota): su texto no se muestra ni se busca hasta que lo pedís, y se oculta al perder el foco la ventana. La selección en pantalla también ofrece **Citar en la terminal**.
-
-Las notas pertenecen al repo abierto (se guardan en SQLite con la rama, el PR y la fecha del momento de captura). Se crean con **Nueva nota**, o seleccionando texto y eligiendo **Agregar a notas** (clic derecho, en la terminal o en cualquier pantalla); un aviso confirma con **Ver nota**. En la terminal, el menú contextual suma **Copiar y agregar a notas** y la opción **Guardar en notas al copiar** (apagada por defecto): con ella, cada copia (`Ctrl+Shift+C` o menú) queda también como nota. Búsqueda, filtro por origen (Terminal / Pantalla / Manual), orden Manual / Más recientes / Más antiguas y vista tarjetas o lista. El orden manual se cambia arrastrando desde el asa o con *Mover arriba / abajo*, solo sin búsqueda ni filtros. Tests: `npm run test:notes`. Para probar con datos aparte: `MATEIDE_USER_DATA=/ruta/vacia npm run start`.
-
-## Terminal y ventana
-
-Las pestañas se reordenan arrastrando y las de Claude recuperan su conversación al reabrir la app. Se pueden soltar archivos sobre la terminal (pega la ruta), citar texto seleccionado y ver cuánto contexto lleva usada cada sesión. `Ctrl` `+` / `-` / `0` cambia el zoom (se recuerda). Tema **Matrix** rediseñado.
-
-Tests de estos módulos: `npm run test:observe`, `attention`, `mission`, `decisions`, `notifications`, `prompts`, `workspaces`, `zoom`.
-
-## Estructura
-
-- `src/main/`: proceso principal (ventana, IPC, terminal, git, GitHub, notas).
-- `src/preload/index.ts`: expone `window.mate`.
-- `src/renderer/`: interfaz React.
-- `src/shared.ts`: tipos compartidos.
-
-## Restricciones
-
-- No llama a ninguna API de modelos por su cuenta: la IA es siempre la CLI `claude` del usuario, ya sea en la terminal integrada o, en solo lectura, desde el Asistente.
-- Solo lee el repo, con excepciones explícitas: cambiar de rama (checkout o worktree) y traer cambios con `--ff-only`.
-- No escribe en `.claude/` de los repos por su cuenta: solo cuando pulsás **Instalar agentes MateIDE**.
-
-## Estado
-
-Versión 0.1.0, en desarrollo temprano. La interfaz está en castellano (por defecto) e inglés.
-
-## Dependencias y scripts de instalación
-
-- `npm install` avisa que `esbuild` (`postinstall`) y `node-pty` (`node-gyp rebuild`) tienen scripts de instalación sin aprobar. Se revisan con `npm install-scripts ls` y se aprueban con `npm install-scripts approve esbuild node-pty`. Mientras tanto, `npm run rebuild:native` recompila `node-pty` para Electron y alcanza para desarrollar.
-- `package.json` fuerza `tar@^8` en `overrides`: la versión 7.x que trae `@electron/rebuild` → `node-gyp` tiene vulnerabilidades altas (`npm audit`). Solo se usa en build, no en runtime. Si `npm run rebuild:native` falla al bajar los headers de Electron, quitar el override.
-
-## Diagramas
-
-Mapas del repositorio abierto, generados a partir de **sus archivos** (no de MateIDE): vista **Código** (módulos o símbolos, imports, inyección, llamadas resolubles, rutas) y vista **Arquitectura** (package.json, Dockerfile, Compose, clientes importados, menciones en README/docs).
-
-- Cada nodo y cada flecha llevan evidencia (archivo, líneas, regla del extractor). Tres niveles: *comprobado* (regla estática), *declarado* (manifiesto/config/docs) e *inferido* (trazo discontinuo, con motivo). Un import no es una llamada; una dependencia sin uso no dibuja conexión; `depends_on` de Compose es orden de arranque.
-- El análisis corre en un worker del proceso principal, con progreso, cancelación y resultado parcial explícito (límites de archivos/bytes/nodos). No ejecuta código del repo ni escribe en él; no lee `.env`, claves ni enlaces simbólicos que salgan de la raíz.
-- Se guarda por repositorio en la carpeta de datos de MateIDE (escritura atómica), avisa cuando está desactualizado (cambios sin commit, archivos nuevos, rama) y advierte si un archivo cambió antes de saltar a una línea.
-- Exporta JSON y Mermaid determinista (etiquetas escapadas, sin enlaces ni callbacks). «Explicar con IA» usa tu CLI `claude` (solo lectura) y solo se aceptan resúmenes que citen IDs de evidencia reales; nunca asciende algo a «comprobado».
-- Límites: análisis semántico solo para JavaScript/TypeScript; Python, Go, PHP, Java, Kubernetes y Terraform no tienen adaptador (se informan como no soportados). No se resuelven interfaces/tokens de DI. El layout se calcula en el renderer (para grafos muy grandes, acotá el alcance).
-
-Tests: `npm run test:diagrams`.
-
-## Base de datos
-
-Estructura de datos del repositorio abierto, **reconstruida estáticamente** desde sus archivos: tres vistas (Diagrama entidad-relación, Estructura y Consultar). El encabezado dice siempre «Esquema reconstruido desde el repositorio»: no es la estructura comprobada de una base real y no se sabe qué migraciones están aplicadas (la UI usa «Interpretada / Parcial / No soportada», nunca «Aplicada»).
-
-- **Formatos interpretados (SQL):** Flyway (`V…__*.sql`, repetibles `R__`, undo ignorados), golang-migrate (`.up.sql`), goose/dbmate/sql-migrate (solo la sección Up), Prisma Migrate (`migration.sql`), SQL numerado y archivos de esquema (`schema.sql`, `structure.sql`, `init.sql`…). `schema.prisma` se lee como fuente ORM **separada** (no completa el historial; se listan las discrepancias).
-- **Operaciones soportadas:** CREATE/DROP/RENAME de tablas; ADD/DROP/RENAME/ALTER de columnas (tipo, NULL, default); PK, UNIQUE, CHECK y FK (simples y compuestas, ON DELETE/UPDATE); CREATE/DROP/RENAME de índices (únicos, parciales, método, INCLUDE); comentarios de columnas. Solo la dirección de avance.
-- **Incertidumbre explícita:** historial sin baseline, `DO $$`/EXECUTE con DDL, `ALTER TABLE` no soportado, versiones duplicadas o fuentes con orden ambiguo dejan el origen en «Parcial», marcan las tablas afectadas y las consultas responden «no se encontró en las fuentes interpretadas» en lugar de «no existe».
-- **Otros formatos** (Knex, TypeORM, Sequelize, Django, Alembic, Laravel, Rails, Liquibase) se **detectan por estructura de carpetas pero no se interpretan**. Vistas, funciones, triggers, secuencias y tipos se listan como objetos no modelados.
-- Dialecto: se toma de la configuración del proyecto (pom.xml, application.yml, docker-compose, package.json, Prisma) y, solo si falta, de la sintaxis; si hay evidencia contradictoria queda «desconocido». No se asume PostgreSQL.
-- No se conecta a ninguna base, no ejecuta migraciones ni archivos del repo y no escribe en él. Los análisis se guardan por repositorio en la carpeta de datos de MateIDE, avisan cuando están desactualizados y se pueden exportar a JSON y Mermaid ER (si una cardinalidad no se puede determinar, la relación queda como comentario en el Mermaid y completa en el JSON).
-- La pregunta libre usa tu CLI `claude` solo para traducirla a una consulta guiada (recibe nombres de tablas y columnas, nunca datos); los nombres que invente se descartan.
-
-Tests: `npm run test:database`.
+[Reportá un problema](https://github.com/maxirossi/mateide/issues) indicando tu sistema operativo, versión de Node.js, comando que falló y mensaje de error. Quitá las credenciales y los datos privados del proyecto antes de publicar.
 
 ## Licencia
 
-[MIT](LICENSE)
+[MIT](./LICENSE) · [MateLabs](https://matelabs.site/)
