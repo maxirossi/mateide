@@ -1,0 +1,36 @@
+import { createContext, useContext, useEffect } from "react";
+
+type SetInfo = (items: string[] | null) => void;
+const Ctx = createContext<SetInfo>(() => {});
+export const StatusProvider = Ctx.Provider;
+
+/** A view reports short facts about itself (file size, counts…) for the right side of the status bar. */
+export function useStatusInfo(items: (string | false | null | undefined)[]): void {
+  const set = useContext(Ctx);
+  const clean = items.filter((x): x is string => !!x);
+  const key = clean.join("\u0000");
+  useEffect(() => {
+    set(clean);
+    return () => set(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, set]);
+}
+
+/** "hace 2 días" style age for a past timestamp. */
+export function ago(ms: number, now = Date.now()): string {
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  const units: [number, string, string][] = [[31_536_000, "año", "años"], [2_592_000, "mes", "meses"], [86_400, "día", "días"], [3600, "hora", "horas"], [60, "minuto", "minutos"]];
+  for (const [secs, one, many] of units) {
+    if (s >= secs) {
+      const n = Math.floor(s / secs);
+      return `hace ${n} ${n === 1 ? one : many}`;
+    }
+  }
+  return "hace un momento";
+}
+
+export const kb = (bytes: number) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
+export const homeShort = (p: string) => p.replace(/^\/home\/[^/]+/, "~");
+
+/** "1 sesión" / "2 sesiones". */
+export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

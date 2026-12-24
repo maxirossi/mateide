@@ -1,0 +1,41 @@
+# Dependencies and build output
+node_modules/
+out/
+dist/
+release/
+*.tsbuildinfo
+
+# Environment and secrets (never commit these)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+.git-credentials
+
+# Local data
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+
+# Logs and caches
+*.log
+npm-debug.log*
+.cache/
+.vite/
+coverage/
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Claude Code: personal settings and worktrees
+.claude/settings.local.json
+.claude/worktrees/
+.worktrees/

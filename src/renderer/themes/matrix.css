@@ -1,0 +1,52 @@
+/*
+ * "Matrix": black-green surfaces with a single phosphor accent, tuned for long sessions. It is a skin over the dark theme
+ * (data-theme="dark" + data-skin="matrix"). This file only declares its design tokens; the component rules are in skins.css.
+ */
+:root[data-skin="matrix"] {
+  --bg-app: #0a0e0c; --bg-sidebar: #0d1410; --bg-panel: #111a16; --bg-elevated: #15201a; --bg-hover: #192b22; --bg-selected: #153d2a;
+  --border-default: #26372e; --border-subtle: #1c2922; --border-active: #00e676;
+  --text-primary: #e2e8e5; --text-secondary: #a1b0a8; --text-muted: #84968c; --text-disabled: #63736a;
+  --accent-primary: #00e676; --accent-secondary: #69dca0; --accent-hover: #38ef91; --accent-foreground: #07150d;
+  --accent-background: rgba(0, 230, 118, .10);
+  --success: #4ade80; --warning: #e9b949; --error: #f87171; --info: #60a5fa; --ai: #a78bfa;
+
+  /* Roles the shared skin rules need */
+  --bg-base: var(--bg-app); --bg-surface: var(--bg-panel); --bg-input: #0c120f;
+  --text-heading: #f4f7f5; --text-link: var(--accent-secondary);
+  --running: var(--accent-primary); --agent: var(--ai); --neutral: var(--text-secondary);
+  --border-focus: var(--accent-primary);
+  /* Controls need 3:1 against their background, which --border-default does not reach. */
+  --border-control: #5d7568;
+  /* Fills that carry white text (the phosphor accent is too light for it) */
+  --fill-accent: #0f7a46; --fill-accent-hover: #0c6a3c; --fill-danger: #b91c1c; --on-fill: #ffffff;
+  --brand-mark: var(--accent-primary); --primary-bg: var(--accent-primary); --primary-hover: var(--accent-hover); --primary-fg: var(--accent-foreground);
+
+  /* Terminal */
+  --terminal-bg: #070a09;
+  --ansi-fg: #d7e2dc; --ansi-cursor: #00e676; --ansi-selection: #1b4a33;
+  --ansi-black: #4b5a52; --ansi-red: #f87171; --ansi-green: #4ade80; --ansi-yellow: #e9b949;
+  --ansi-blue: #60a5fa; --ansi-magenta: #a78bfa; --ansi-cyan: #4fd6c4; --ansi-white: #c3d0c9;
+  --ansi-bright-black: #7f9187; --ansi-bright-red: #fca5a5; --ansi-bright-green: #69dca0; --ansi-bright-yellow: #f5d78a;
+  --ansi-bright-blue: #93c5fd; --ansi-bright-magenta: #c4b5fd; --ansi-bright-cyan: #7ee8d8; --ansi-bright-white: #ffffff;
+
+  /* Application roles (styles.css) mapped to the tokens above */
+  --bg: var(--bg-app); --panel: var(--bg-panel); --text: var(--text-primary); --muted: var(--text-muted); --line: var(--border-default);
+  --accent: var(--accent-primary); --accent-bg: var(--fill-accent); --sel: var(--bg-selected); --hover: var(--bg-hover); --focus: var(--border-focus);
+  --wip: var(--warning); --ok: var(--success); --err: var(--error);
+  --btn: var(--bg-elevated); --btn-hover: var(--bg-hover); --input: var(--bg-input); --input-line: var(--border-control);
+  --shadow: rgba(0, 0, 0, .4);
+  --status-bg: var(--bg-sidebar); --status-fg: var(--text-secondary); --status-hover: var(--bg-hover);
+  --nav-fg: var(--text-secondary); --nav-fg-hover: var(--text-primary); --nav-fg-active: var(--text-heading);
+  --ide-field-background: var(--bg-input); --ide-field-foreground: var(--text-primary); --ide-field-border: var(--border-control);
+  --ide-field-hover-background: var(--bg-panel); --ide-field-focus: var(--border-focus); --ide-field-placeholder: var(--text-muted);
+  --ide-field-disabled-foreground: var(--text-disabled); --ide-field-error-border: var(--error); --ide-field-error-foreground: var(--error);
+  --ide-select-popup-background: var(--bg-elevated); --ide-select-option-active-background: var(--bg-selected);
+  --ide-select-option-active-foreground: var(--text-heading);
+  /* JSON and code highlighting */
+  --j-str: #69dca0; --j-num: var(--warning); --j-lit: var(--ai);
+  --hl-kw: #4fd6c4; --hl-str: #8ee6b4; --hl-com: #74877c; --hl-num: #e9b949; --hl-fn: #93c5fd; --hl-type: #69dca0;
+  --hl-attr: #9fd8c0; --hl-var: #d7e2dc; --hl-meta: #a1b0a8; --hl-ln: #63736a; --hl-regex: #fca5a5;
+}
+
+/* The selected entry keeps a soft accent wash, so it is told apart from hover by more than its indicator */
+:root[data-skin="matrix"] .menu button.active { background: linear-gradient(var(--accent-background), var(--accent-background)), var(--bg-selected); }

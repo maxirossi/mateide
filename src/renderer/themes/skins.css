@@ -1,0 +1,78 @@
+/*
+ * Component rules shared by the skins (every theme that sets data-skin). No colour is written here: each theme file
+ * declares the tokens. Only colours, radii and transitions change, never sizes or layout.
+ */
+/* Surfaces */
+:root[data-skin] nav { background: var(--bg-sidebar); }
+:root[data-skin] .side-title { box-shadow: inset 3px 0 0 var(--brand-mark); color: var(--text-heading); }
+:root[data-skin] :is(h1, h2) { color: var(--text-heading); }
+:root[data-skin] a { color: var(--text-link); }
+:root[data-skin] :is(.dialog, .branch-pop, .help-pop, .nb-pop, .dc-pop, .dc-multi-pop, .term-ctx-help) { background: var(--bg-elevated); box-shadow: 0 4px 12px var(--shadow); }
+
+/* Radius and discreet transitions */
+/* :where keeps this as weak as the base rule, so pills and square menu entries keep their own shape */
+:where(:root[data-skin]) button { border-radius: 4px; }
+:root[data-skin] :is(button, .obs-row, .mc-row, .mc-ind, .term-tab, .app-field, .app-select) { transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
+@media (prefers-reduced-motion: reduce) { :root[data-skin] :is(button, .obs-row, .mc-row, .mc-ind, .term-tab, .app-field, .app-select) { transition: none; } }
+
+/* Keyboard focus and navigation */
+:root[data-skin] :is(button, a, summary, [tabindex]):focus-visible { outline: 2px solid var(--border-focus); }
+:root[data-skin] .menu button.active { border-left-color: var(--border-active); }
+:root[data-skin] :is(.nav-count, .nav-attn, .mc-new, .tool-agent) { color: var(--on-fill); }
+:root[data-skin] button.primary { background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-fg); }
+:root[data-skin] button.primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+/* Fills that use the light --accent need dark text */
+:root[data-skin] :is(.db-item.active, .rw-tab.on, .nb-modes .mc-btn.on) { background: var(--accent); border-color: var(--accent); color: var(--bg-base); }
+
+/* Muted text does not reach 4.5:1 on the selected background, or when a card is faded */
+:root[data-skin] :is(.sel, .selected, .active, .on, .obs-selected, [aria-selected="true"]) { --muted: var(--text-secondary); }
+:root[data-skin] .mc-ind.zero { opacity: 1; }
+
+/* Tables and rows */
+:root[data-skin] :is(td, .mc-table td, .obs-row) { border-color: var(--border-subtle); }
+
+/* Mission Control */
+:root[data-skin] .mc-sec { background: var(--bg-surface); }
+:root[data-skin] .mc-attn { border-color: color-mix(in srgb, var(--border-active) 45%, var(--border-default)); }
+:root[data-skin] .mc-ind { background: var(--bg-elevated); border-left-color: var(--neutral); }
+:root[data-skin] .mc-ind:hover { background: var(--bg-hover); }
+:root[data-skin] .mc-ind-run { border-left-color: var(--running); }
+:root[data-skin] :is(.mc-ind-att, .mc-ind-att-inf) { border-left-color: var(--border-active); }
+:root[data-skin] .mc-ind-err { border-left-color: var(--error); }
+:root[data-skin] .mc-ind-warn { border-left-color: var(--warning); }
+:root[data-skin] .mc-ev-run { border-left-color: var(--running); }
+:root[data-skin] :is(.mc-dot-run, .obs-dot-run) { background: var(--running); }
+:root[data-skin] .obs-dot-run { animation: skin-pulse 1.6s ease-in-out infinite; }
+@keyframes skin-pulse { 50% { opacity: .45; } }
+:root[data-skin] :is(.obs-state-run, .obs-count-run strong, .rw-run) { color: var(--running); }
+:root[data-skin] .obs-type { color: var(--agent); }
+
+/* Badges: translucent fill, the text label stays so state never depends on colour alone */
+:root[data-skin] :is(.pr-ok, .badge-completed, .badge-done) { background: color-mix(in srgb, var(--success) 12%, transparent); }
+:root[data-skin] .pr-bad { background: color-mix(in srgb, var(--error) 12%, transparent); }
+:root[data-skin] :is(.pr-wait, .badge-in-progress) { background: color-mix(in srgb, var(--warning) 12%, transparent); }
+
+/* Semantic colours that styles.css writes literally */
+:root[data-skin] :is(.rw-ok, .rw-dep-closed) { color: var(--success); }
+:root[data-skin] .rw-bad, :root[data-skin] :is(.rw-dep-missing, .rw-dep-self, .rw-dep-cycle, .rw-dep-ambiguous, .rw-dep-unknown-status) { color: var(--error); }
+:root[data-skin] :is(.rw-warn, .rw-dep-open, .nb-dnd) { color: var(--warning); }
+:root[data-skin] .statusbar.readonly { background: var(--warning); border-top-color: var(--warning); color: var(--bg-base); }
+:root[data-skin] .statusbar.readonly :is(.sb-item .sb-err, .sb-live) { color: var(--bg-base); }
+:root[data-skin] .live-stop { background: var(--fill-danger); border-color: var(--fill-danger); }
+:root[data-skin] :is(.live-link-danger, .dialog-actions .confirm-danger) { color: var(--error); border-color: var(--error); }
+:root[data-skin] .qp-block { border-left-color: var(--error); }
+:root[data-skin] .df-add { background: color-mix(in srgb, var(--success) 14%, transparent); }
+:root[data-skin] .df-del { background: color-mix(in srgb, var(--error) 14%, transparent); }
+:root[data-skin] .df-hunk { background: color-mix(in srgb, var(--info) 14%, transparent); }
+
+/* Terminal */
+:root[data-skin] .term-head { background: var(--bg-surface); }
+
+/* Graph canvases (@xyflow). Agent nodes set their glow inline, hence !important; the border still marks the selection. */
+:root[data-skin] .g-node { box-shadow: none !important; }
+:root[data-skin] .react-flow.dark {
+  --xy-background-color: var(--bg-base); --xy-node-background-color: var(--bg-elevated); --xy-node-color: var(--text-primary);
+  --xy-node-border: 1px solid var(--border-default); --xy-edge-stroke: var(--text-muted); --xy-minimap-background-color: var(--bg-sidebar);
+  --xy-controls-button-background-color: var(--bg-elevated); --xy-controls-button-background-color-hover: var(--bg-selected);
+  --xy-controls-button-color: var(--text-primary); --xy-controls-button-border-color: var(--border-default);
+}
