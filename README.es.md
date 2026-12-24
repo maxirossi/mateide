@@ -4,7 +4,7 @@
 
 MateIDE es un IDE de escritorio para trabajar con Claude Code. Seguí varias sesiones, identificá qué agente necesita una respuesta y revisá los cambios junto a tu terminal y tus worktrees de Git.
 
-**Instalación desde el código fuente** · [Linux](#linux) · [macOS](#macos) · [Windows](#windows) · [Primer inicio](#primer-inicio) · [Problemas frecuentes](#problemas-frecuentes)
+**Instalación desde el código fuente** · [Linux](#linux) · [macOS](#macos) · [Windows](#windows) · [Primer inicio](#primer-inicio) · [Problemas frecuentes](#problemas-frecuentes) · [Cómo contribuir](#cómo-contribuir)
 
 En desarrollo inicial · Interfaz en castellano (predeterminado) e inglés · [MIT](./LICENSE) · [MateLabs](https://matelabs.site/)
 
@@ -123,6 +123,18 @@ Reiniciá MateIDE después de instalar cualquiera de las dos herramientas para q
 | PowerShell bloquea `npm.ps1` | Usá `npm.cmd install` y `npm.cmd run dev`. |
 | Linux informa un error del sandbox de Chromium | Revisá la política de espacios de nombres de usuario de tu distribución. Evitá desactivar el sandbox para el uso habitual. |
 | No se encuentra `claude` o `gh` | Probá el comando en la misma terminal desde la que iniciás MateIDE. Volvé a abrirla después de cambiar el PATH. |
+
+## Cómo contribuir
+
+Tu aporte es bienvenido: el código, los reportes de errores, las ideas y la documentación suman.
+
+1. **Elegí algo.** [Abrí un issue](https://github.com/maxirossi/mateide/issues) para reportar un error o conversar una idea antes de construirla.
+2. **Hacé un fork y ejecutalo.** [Forkeá el repositorio](https://github.com/maxirossi/mateide/fork), cloná tu fork y seguí los pasos de tu sistema operativo.
+3. **Hacé tu cambio** en una rama. Que resuelva una sola cosa.
+4. **Comprobalo.** Ejecutá `npm run typecheck`, `npm run build` y las pruebas de los módulos que tocaste (ver [Desarrollo](#desarrollo)).
+5. **Abrí un pull request** que explique qué cambia, por qué y cómo lo probaste.
+
+La interfaz está en castellano e inglés. El texto en castellano es la clave de traducción, así que cada texto nuevo necesita su entrada en inglés en `src/i18n/en/`.
 
 ## Desarrollo
 

@@ -4,7 +4,7 @@
 
 MateIDE is a desktop IDE for working with Claude Code. Follow several sessions, see which agent needs an answer, and review changes alongside your terminal and Git worktrees.
 
-**Install from source** · [Linux](#linux) · [macOS](#macos) · [Windows](#windows) · [First run](#first-run) · [Troubleshooting](#troubleshooting)
+**Install from source** · [Linux](#linux) · [macOS](#macos) · [Windows](#windows) · [First run](#first-run) · [Troubleshooting](#troubleshooting) · [Contributing](#contributing)
 
 Early development · Spanish (default) and English interface · [MIT](./LICENSE) · [MateLabs](https://matelabs.site/)
 
@@ -123,6 +123,18 @@ Restart MateIDE after installing either CLI so the app picks up your updated PAT
 | PowerShell blocks `npm.ps1` | Use `npm.cmd install` and `npm.cmd run dev`. |
 | Linux reports a Chromium sandbox error | Check your distribution’s user namespace policy. Avoid disabling the sandbox for normal use. |
 | `claude` or `gh` is missing | Check the command in the same shell that starts MateIDE. Reopen the shell after changing PATH. |
+
+## Contributing
+
+Your contribution is welcome: code, bug reports, ideas and documentation all help.
+
+1. **Pick something.** [Open an issue](https://github.com/maxirossi/mateide/issues) to report a bug or to discuss an idea before building it.
+2. **Fork and run.** [Fork the repository](https://github.com/maxirossi/mateide/fork), clone your fork and follow the steps for your OS above.
+3. **Make your change** on a branch. Keep it focused on one thing.
+4. **Check it.** Run `npm run typecheck`, `npm run build` and the tests of the modules you touched (see [Development](#development)).
+5. **Open a pull request** that explains what changes, why, and how you tried it.
+
+The interface is in Spanish and English. The Spanish text is the translation key, so new text needs its English entry in `src/i18n/en/`.
 
 ## Development
 
