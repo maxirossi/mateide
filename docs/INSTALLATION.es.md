@@ -6,7 +6,7 @@ Los instaladores no necesitan Node.js, npm, Python ni compilador. MateIDE está 
 
 Descargá los archivos desde la [sección Descargar del README](../README.es.md#descargar). Para compilarlo vos, [ejecutalo desde el código](../README.es.md#antes-de-empezar).
 
-Las versiones para Windows y macOS son experimentales. Los ejemplos usan la 0.1.0-alpha.1.
+Las versiones para Windows y macOS son experimentales. Los ejemplos usan la 0.1.0-alpha.2.
 
 ## Verificar la descarga
 
@@ -18,7 +18,7 @@ shasum -a 256 --ignore-missing -c SHA256SUMS.txt  # macOS
 ```
 
 ```powershell
-Get-FileHash .\MateIDE-0.1.0-alpha.1-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\MateIDE-0.1.0-alpha.2-windows-x64-setup.exe -Algorithm SHA256
 # compará con la línea de ese archivo en SHA256SUMS.txt
 ```
 
@@ -27,7 +27,7 @@ Get-FileHash .\MateIDE-0.1.0-alpha.1-windows-x64-setup.exe -Algorithm SHA256
 **Debian / Ubuntu (recomendado)** — funciona con el sandbox de Chromium y agrega MateIDE al menú de aplicaciones.
 
 ```bash
-sudo apt install ./MateIDE-0.1.0-alpha.1-linux-x64.deb
+sudo apt install ./MateIDE-0.1.0-alpha.2-linux-x64.deb
 ```
 
 Se quita con `sudo apt remove mateide`.
@@ -35,8 +35,8 @@ Se quita con `sudo apt remove mateide`.
 **AppImage** — sin instalación.
 
 ```bash
-chmod +x MateIDE-0.1.0-alpha.1-linux-x64.AppImage
-./MateIDE-0.1.0-alpha.1-linux-x64.AppImage
+chmod +x MateIDE-0.1.0-alpha.2-linux-x64.AppImage
+./MateIDE-0.1.0-alpha.2-linux-x64.AppImage
 ```
 
 Puede necesitar FUSE 2 (`sudo apt install libfuse2t64`, o `libfuse2` en versiones anteriores). En sistemas que restringen los user namespaces pregunta antes de abrir sin sandbox; ver [Problemas frecuentes](./TROUBLESHOOTING.es.md).
