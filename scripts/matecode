@@ -1,0 +1,6 @@
+#!/bin/sh
+# `matecode [folder]`: opens a folder in the installed MateIDE and gives the terminal back.
+dir="${1:-.}"
+[ -d "$dir" ] || { echo "matecode: no existe la carpeta: $dir" >&2; exit 1; }
+dir="$(cd "$dir" && pwd)"
+nohup mateide "$dir" >/dev/null 2>&1 &

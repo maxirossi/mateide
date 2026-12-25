@@ -269,6 +269,36 @@ export function App() {
       apply(r);
     });
 
+  // A folder dragged onto the window opens it. The terminal handles its own drops first (it pastes the path).
+  useEffect(() => {
+    const onOver = (e: DragEvent) => {
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    };
+    const onDrop = (e: DragEvent) => {
+      const file = e.dataTransfer?.files[0];
+      if (e.defaultPrevented || !file) return;
+      e.preventDefault();
+      const path = window.mate.pathForFile(file);
+      if (!path) return;
+      void window.mate.loadRepo(path, null).then((r) => {
+        if (r.ok) {
+          setBranch(null);
+          setPending(null);
+          setSync(null);
+        }
+        apply(r);
+      });
+    };
+    window.addEventListener("dragover", onOver);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragover", onOver);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, []);
+
   /** Opens the terminal panel and starts a terminal in it, from any section (button, menu, shortcut or an agent's page). */
   const openInTerminal = (command?: string, title?: string, cwd?: string) => {
     setTermOpen(true);

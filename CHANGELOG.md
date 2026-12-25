@@ -2,6 +2,11 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- Drag a folder onto the window to open it.
+- Open a folder from the terminal with `matecode <folder>` (.deb, or `npm run install:cli` from source). A second launch now reuses the running MateIDE: it focuses the window with that folder or opens a new one.
+
 ## [0.1.0-alpha.1]
 
 First downloadable alpha. Expect bugs and changes.

@@ -7,6 +7,7 @@ import { bundledAgents, installAgents, listAgents, repoHasNoAgents } from "./age
 import { addNote, closeDb, deleteNote, listNotes, openDb, reorderNotes, noteText, setNotePrivate, updateNote } from "./db";
 import { approvePr, mergePr, prFileDiff, githubState, prDetail, refreshGithub, startGithubWatcher, stopGithubWatcher } from "./github";
 import { buildMenuTemplate, type MenuAction } from "./menu";
+import { folderArg } from "./openArgs";
 import { setLang, toLang, type Lang, t } from "../i18n/index.ts";
 import { assistantDelete, assistantGet, assistantList, assistantSend, assistantStop, stopAssistant } from "./assistant";
 import { listCatalog } from "./catalog";
@@ -150,6 +151,42 @@ function createWindow(fresh = false, repo?: string): void {
   }
 }
 
+/** A folder asked for from outside (`matecode`, a drop on the Dock): its window if it is already open, a new one otherwise. */
+function openFolder(dir: string): void {
+  const open = BrowserWindow.getAllWindows().find((w) => windowRepo.get(w.webContents.id) === dir);
+  if (!open) {
+    writeSettings({ lastRepo: dir });
+    return createWindow(false, dir);
+  }
+  focusWindow(open);
+}
+
+function focusWindow(win: BrowserWindow): void {
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+// AppImage changes the working directory and keeps the original one in OWD.
+let launchFolder = folderArg(process.argv, process.env.OWD || process.cwd(), Boolean(process.defaultApp));
+// One process per data folder: a second launch hands its folder to the first one and leaves.
+const primary = app.requestSingleInstanceLock({ folder: launchFolder });
+if (!primary) app.exit(0);
+app.on("second-instance", (_e, _argv, _cwd, data) => {
+  if (!app.isReady()) return;
+  const folder = (data as { folder?: string | null } | null)?.folder;
+  if (folder) return openFolder(folder);
+  const win = BrowserWindow.getAllWindows()[0];
+  if (win) focusWindow(win);
+  else createWindow();
+});
+// macOS: a folder dropped on the Dock icon or `open -a MateIDE <folder>`; it can arrive before the app is ready.
+app.on("open-file", (event, path) => {
+  event.preventDefault();
+  if (app.isReady()) openFolder(path);
+  else launchFolder = path;
+});
+
 /** Saves the language, rebuilds the menu and tells every window. */
 function changeLang(lang: Lang): void {
   setLang(lang);
@@ -170,6 +207,7 @@ function installMenu(): void {
 }
 
 app.whenReady().then(async () => {
+  if (!primary) return;
   await refreshPath(); // before anything looks for git, gh or claude
   setLang(toLang(readSettings().lang));
   if (!sandboxAccepted()) return app.quit();
@@ -421,7 +459,8 @@ app.whenReady().then(async () => {
     if (picked.canceled || picked.filePaths.length === 0) return null;
     return load(picked.filePaths[0], null, e.sender.id);
   });
-  createWindow();
+  if (launchFolder) openFolder(launchFolder);
+  else createWindow();
   startGithubWatcher();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

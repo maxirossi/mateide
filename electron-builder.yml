@@ -50,6 +50,8 @@ linux:
 deb:
   packageCategory: devel
   priority: optional
+  # `matecode [folder]` in the terminal.
+  fpm: ["scripts/matecode=/usr/bin/matecode"]
 
 win:
   target:

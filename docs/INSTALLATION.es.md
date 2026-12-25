@@ -41,6 +41,16 @@ chmod +x MateIDE-0.1.0-alpha.1-linux-x64.AppImage
 
 Puede necesitar FUSE 2 (`sudo apt install libfuse2t64`, o `libfuse2` en versiones anteriores). En sistemas que restringen los user namespaces pregunta antes de abrir sin sandbox; ver [Problemas frecuentes](./TROUBLESHOOTING.es.md).
 
+## Abrir una carpeta
+
+Arrastrala a la ventana de MateIDE, o desde la terminal:
+
+```bash
+matecode ~/proyectos/mi-repo   # o `matecode .`
+```
+
+El `.deb` trae `matecode`. Si lo corrés desde el código, instalalo con `npm run build && npm run install:cli`. Con la AppImage, Windows o macOS, pasale la carpeta al ejecutable de MateIDE.
+
 ## Windows (x64)
 
 Ejecutá `MateIDE-…-windows-x64-setup.exe`. Instala para tu usuario y permite elegir la carpeta. El instalador no está firmado: SmartScreen muestra "Windows protegió su PC". Si lo bajaste de este repositorio y el checksum coincide, elegí **Más información → Ejecutar de todas formas**. No desactives SmartScreen.

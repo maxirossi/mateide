@@ -25,7 +25,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "npm run test:notes && npm run test:diagrams && npm run test:database && npm run test:observe && npm run test:attention && npm run test:mission && npm run test:notifications && npm run test:decisions && npm run test:prompts && npm run test:workspaces && npm run test:zoom && npm run test:env && npm run test:release",
+    "test": "npm run test:notes && npm run test:diagrams && npm run test:database && npm run test:observe && npm run test:attention && npm run test:mission && npm run test:notifications && npm run test:decisions && npm run test:prompts && npm run test:workspaces && npm run test:zoom && npm run test:env && npm run test:release && npm run test:open",
     "pack": "npm run build && electron-builder --dir --publish never",
     "dist": "npm run build && electron-builder --publish never",
     "dist:linux": "npm run build && electron-builder --linux --x64 --publish never",
@@ -37,6 +37,7 @@
     "rebuild:native": "electron-builder install-app-deps",
     "postinstall": "npm run rebuild:native",
     "install:desktop": "bash scripts/install-desktop-entry.sh",
+    "install:cli": "bash scripts/install-cli.sh",
     "test:notes": "node scripts/test-notes.mjs",
     "test:diagrams": "node scripts/test-diagrams.mjs",
     "test:database": "node scripts/test-database.mjs",
@@ -49,7 +50,8 @@
     "test:workspaces": "node scripts/test-workspaces.mjs",
     "test:zoom": "node scripts/test-zoom.mjs",
     "test:env": "node scripts/test-env.mjs",
-    "test:release": "node scripts/test-release.mjs"
+    "test:release": "node scripts/test-release.mjs",
+    "test:open": "node scripts/test-open.mjs"
   },
   "dependencies": {
     "node-pty": "^1.1.0",
