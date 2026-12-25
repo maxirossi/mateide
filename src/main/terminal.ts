@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, delimiter, join } from "node:path";
+import { basename, join } from "node:path";
 import * as pty from "node-pty";
 import type { NpmScript, TermCreateReq, TermCreateRes, TermEvent, TermForeground } from "../shared";
-import { searchDirs } from "./env";
+import { childEnv } from "./env";
 import { t as tr } from "../i18n/index.ts";
 
 // Integrated terminal: real shells on pseudo-terminals (node-pty), owned by the window that created them.
@@ -27,10 +27,12 @@ interface Term {
 
 const terms = new Map<string, Term>();
 
-const defaultShell = () => process.env.SHELL || (process.platform === "win32" ? "powershell.exe" : "/bin/bash");
+// On Windows SHELL is ignored: Git Bash and friends export a POSIX path there that cannot be spawned.
+const defaultShell = () => (process.platform === "win32" ? "powershell.exe" : process.env.SHELL || (process.platform === "darwin" ? "/bin/zsh" : "/bin/bash"));
+// macOS terminals run login shells (that is where Homebrew and friends set up the PATH).
+const shellArgs = process.platform === "win32" ? [] : process.platform === "darwin" ? ["-l", "-i"] : ["-i"];
 const clamp = (n: unknown, min: number, max: number, fallback: number) => (Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n as number))) : fallback);
 
-/** Desktop-launched apps get a minimal PATH, so add where the CLI installers usually put binaries (~/.local/bin…). */
 /**
  * Variables a parent Claude Code session exports. A `claude` started in a terminal that inherits them believes it is a
  * child session and does not save its transcript, so its history would be lost. Auth, provider and model settings stay.
@@ -48,19 +50,13 @@ const PARENT_SESSION_VARS = [
   "CLAUDE_CODE_EXECPATH",
 ];
 
-const cleanEnv = (): Record<string, string> => {
-  const env = { ...(process.env as Record<string, string>) };
+const shellEnv = (): Record<string, string> => {
+  const env = childEnv({ TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "mateide" });
   for (const k of PARENT_SESSION_VARS) delete env[k];
+  // An app opened from the Finder has no locale: without it accents and symbols come out broken.
+  if (process.platform === "darwin" && !env.LANG && !env.LC_ALL) env.LANG = "en_US.UTF-8";
   return env;
 };
-
-const shellEnv = (): Record<string, string> => ({
-  ...cleanEnv(),
-  PATH: searchDirs().join(delimiter),
-  TERM: "xterm-256color",
-  COLORTERM: "truecolor",
-  TERM_PROGRAM: "mateide",
-});
 
 export function createTerminal(owner: number, req: TermCreateReq, emit: (ev: TermEvent) => void): TermCreateRes {
   if (!req || typeof req.id !== "string" || !ID.test(req.id)) return { ok: false, error: tr("Id de terminal inválido.") };
@@ -79,7 +75,7 @@ export function createTerminal(owner: number, req: TermCreateReq, emit: (ev: Ter
   const shell = defaultShell();
   let proc: pty.IPty;
   try {
-    proc = pty.spawn(shell, process.platform === "win32" ? [] : ["-i"], {
+    proc = pty.spawn(shell, shellArgs, {
       name: "xterm-256color",
       cols: clamp(req.cols, 2, 500, 80),
       rows: clamp(req.rows, 1, 300, 24),

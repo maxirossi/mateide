@@ -11,6 +11,7 @@ import { setLang, toLang, type Lang, t } from "../i18n/index.ts";
 import { assistantDelete, assistantGet, assistantList, assistantSend, assistantStop, stopAssistant } from "./assistant";
 import { listCatalog } from "./catalog";
 import { checkHealth } from "./health";
+import { refreshPath } from "./env";
 import { cancelAll, cancelJob, exportDiagram, openRef, scopesFor, startAnalysis, startExplain, validRoot, validateRequest } from "./diagrams/manager";
 import { toMermaid } from "./diagrams/exporter";
 import { askDb, cancelAllDb, cancelAsk, cancelDb, exportDb, mermaidFor, openDbRef, startDbAnalysis, validateDbRequest } from "./database/managerDb";
@@ -36,6 +37,8 @@ import { createTerminal, foreground, killAll, killOwned, killTerminal, npmScript
 
 // MATEIDE_USER_DATA points the app at a separate data folder (tests, screenshots) so real notes and settings are never touched.
 app.setPath("userData", process.env.MATEIDE_USER_DATA || join(app.getPath("appData"), "MateIDE"));
+// Windows groups the taskbar icon and names notifications by this id (the installer registers the same one).
+if (process.platform === "win32") app.setAppUserModelId("com.matelabs.mateide");
 
 const settingsPath = () => join(app.getPath("userData"), "settings.json");
 
@@ -83,6 +86,23 @@ function load(root: string, ref: string | null = null, owner?: number): LoadResu
 /** App icon (resources/icon.png; icon.ico and icon.icns are there for the installers). In dev the app path is the project folder. */
 const ICON = join(app.getAppPath(), "resources", "icon.png");
 
+/**
+ * The AppImage launcher adds --no-sandbox by itself where unprivileged user namespaces are restricted (Ubuntu 23.10+).
+ * MateIDE never runs like that without the person agreeing to it.
+ */
+function sandboxAccepted(): boolean {
+  if (process.platform !== "linux" || !process.env.APPIMAGE || !app.commandLine.hasSwitch("no-sandbox")) return true;
+  return dialog.showMessageBoxSync({
+    type: "warning",
+    title: "MateIDE",
+    message: t("Este sistema no permite el sandbox de Chromium a la AppImage."),
+    detail: t("Sin sandbox, MateIDE tiene menos aislamiento. Recomendado: instalar el paquete .deb, que funciona con sandbox. Ver TROUBLESHOOTING en el repositorio."),
+    buttons: [t("Salir"), t("Continuar sin sandbox")],
+    defaultId: 0,
+    cancelId: 0,
+  }) === 1;
+}
+
 /** A second window starts empty (pick a repo) instead of reopening the last one, so two projects can be side by side. */
 function createWindow(fresh = false, repo?: string): void {
   const win = new BrowserWindow({
@@ -99,6 +119,11 @@ function createWindow(fresh = false, repo?: string): void {
     },
   });
   win.once("ready-to-show", () => win.show());
+  // The window only ever shows the app itself: no popups and no navigation away (links go through "open:external").
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (event, url) => {
+    if (url !== win.webContents.getURL()) event.preventDefault();
+  });
   // Never leave an invisible window if the page fails to load.
   win.webContents.once("did-fail-load", () => win.show());
   // The zoom level is remembered between runs.
@@ -144,8 +169,10 @@ function installMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate(send)));
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await refreshPath(); // before anything looks for git, gh or claude
   setLang(toLang(readSettings().lang));
+  if (!sandboxAccepted()) return app.quit();
   ipcMain.on("app:boot", (e) => (e.returnValue = { lang: toLang(readSettings().lang), version: app.getVersion() }));
   ipcMain.handle("lang:set", (_e, value) => changeLang(toLang(value)));
   installMenu();
@@ -303,7 +330,10 @@ app.whenReady().then(() => {
   ipcMain.handle("assistant:delete", (_e, root, id) => assistantDelete(String(root), String(id)));
   ipcMain.handle("memory:read", (_e, root) => readMemory(String(root)));
   ipcMain.handle("catalog:list", (_e, root, ref) => listCatalog(String(root), refArg(ref)));
-  ipcMain.handle("health:run", (_e, root, ref) => checkHealth(String(root), refArg(ref)));
+  ipcMain.handle("health:run", async (_e, root, ref) => {
+    await refreshPath(); // "check again" must see a tool installed after MateIDE started
+    return checkHealth(String(root), refArg(ref));
+  });
   ipcMain.handle("repo:last", (e) => windowRepo.get(e.sender.id) ?? (freshWindows.has(e.sender.id) ? null : readLastRepo()));
   ipcMain.handle("repo:load", (e, root: string, ref) => load(String(root), refArg(ref), e.sender.id));
   ipcMain.handle("repo:agents", (_e, root, ref) => listAgents(String(root), refArg(ref)));

@@ -31,7 +31,7 @@ export function ago(ms: number, now = Date.now()): string {
 }
 
 export const kb = (bytes: number) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
-export const homeShort = (p: string) => p.replace(/^\/home\/[^/]+/, "~");
+export const homeShort = (p: string) => p.replace(/^(\/home\/[^/]+|\/Users\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)/, "~");
 
 /** "1 sesión" / "2 sesiones". */
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

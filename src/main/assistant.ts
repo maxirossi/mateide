@@ -1,11 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { app, type WebContents } from "electron";
 import type { AssistantConversation, AssistantEvent, AssistantMessage, AssistantSummary } from "../shared";
 import { t, getLang } from "../i18n/index.ts";
+import { childEnv, resolveTool, spawnable } from "./env";
 
 // "Asistente": a chat about the opened repo (how it is built, where something lives, how to run or change it).
 // Every answer is a `claude -p` run with the repo as working directory, so the code, CLAUDE.md, .claude/ and the docs are
@@ -17,20 +18,7 @@ export const TOOLS_ALLOWED = ["Read", "Grep", "Glob"];
 export const TOOLS_DENIED = ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Read(**/.env*)", "Read(**/*.pem)", "Read(**/*.key)", "Read(**/*secret*)", "Read(**/*credential*)", "Read(**/id_rsa*)"];
 const TIMEOUT_MS = 10 * 60_000;
 
-const extraDirs = () => [join(homedir(), ".local", "bin"), join(homedir(), ".claude", "local"), "/usr/local/bin", "/usr/bin", "/opt/homebrew/bin"];
-export const searchDirs = () => [...new Set([...(process.env.PATH ?? "").split(delimiter), ...extraDirs()].filter(Boolean))];
-
-export function resolveClaude(): string | null {
-  for (const dir of searchDirs()) {
-    try {
-      accessSync(join(dir, "claude"), constants.X_OK);
-      return join(dir, "claude");
-    } catch {
-      /* next */
-    }
-  }
-  return null;
-}
+export const resolveClaude = (): string | null => resolveTool("claude");
 
 // ---------- storage ----------
 
@@ -171,7 +159,8 @@ export function assistantSend(sender: WebContents, root: string, convId: string 
   };
 
   const args = ["-p", question, "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--append-system-prompt", SYSTEM(root), "--allowedTools", ...TOOLS_ALLOWED, "--disallowedTools", ...TOOLS_DENIED, "--permission-mode", "dontAsk", resume ? "--resume" : "--session-id", sessionId];
-  const child = spawn(claude, args, { cwd: root, env: { ...process.env, PATH: searchDirs().join(delimiter), NO_COLOR: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+  const run = spawnable(claude, args);
+  const child = spawn(run.file, run.args, { cwd: root, env: childEnv({ NO_COLOR: "1" }), stdio: ["ignore", "pipe", "pipe"] });
   const state = { child, stopped: false };
   running.set(id, state);
 

@@ -174,7 +174,7 @@ export function FilesView({ root, branch }: { root: string; branch: string | nul
     void window.mate.repoFiles(root, branch).then(setRes);
   }, [root, branch]);
 
-  const groups = useMemo<FileGroup[]>(() => (res?.ok ? [{ id: "all", label: root.split("/").slice(-1)[0] || "repo", files: res.files }] : []), [res, root]);
+  const groups = useMemo<FileGroup[]>(() => (res?.ok ? [{ id: "all", label: root.split(/[\\/]/).slice(-1)[0] || "repo", files: res.files }] : []), [res, root]);
   if (!res) return <p className="muted pad-page">{t("Cargando…")}</p>;
   if (!res.ok) return <p className="error pad-page">{res.error}</p>;
   return (

@@ -1,0 +1,133 @@
+name: Release
+
+# A tag v* builds the installers and creates a DRAFT release. A manual run only builds test artifacts.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - id: check
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          out="$(node scripts/release.mjs check-tag "$GITHUB_REF_NAME")"
+          echo "$out" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    name: build ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, runner: ubuntu-24.04, script: "dist:linux", files: "dist/*.AppImage\ndist/*.deb" }
+          - { name: windows-x64, runner: windows-2022, script: "dist:win", files: "dist/*-setup.exe" }
+          - { name: macos-x64, runner: macos-15-intel, script: "dist:mac:x64", files: "dist/*.dmg" }
+          - { name: macos-arm64, runner: macos-15, script: "dist:mac:arm64", files: "dist/*.dmg" }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: System packages (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          # Ubuntu 24.04 blocks the user namespaces Chromium's sandbox needs; allowed on this throwaway runner
+          # so the smoke test runs WITH the sandbox.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Tests (all on Linux)
+        if: runner.os == 'Linux'
+        run: npm test
+      - name: Tests (tool detection and release checks)
+        if: runner.os != 'Linux'
+        run: |
+          npm run test:env
+          npm run test:release
+      - run: npm run ${{ matrix.script }}
+
+      - name: Smoke test (Linux, unpacked and installed .deb)
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a npm run smoke
+          sudo apt-get install -y ./dist/*.deb
+          xvfb-run -a node scripts/smoke-packaged.mjs /opt/MateIDE/mateide
+      - name: Smoke test (Windows, installed)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-Item dist/*-setup.exe).FullName
+          $target = Join-Path $env:RUNNER_TEMP "Mate IDE ñ"
+          # /D= must be last and unquoted.
+          Start-Process -FilePath $setup -ArgumentList "/S", "/D=$target" -Wait
+          node scripts/smoke-packaged.mjs (Join-Path $target "mateide.exe")
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test and signature (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          app="$(ls -d dist/mac*/MateIDE.app)"
+          codesign --verify --deep --strict "$app"
+          file "$app/Contents/MacOS/mateide"
+          hdiutil verify dist/*.dmg
+          npm run smoke
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: [version, build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+      - run: node scripts/release.mjs verify release
+      - run: node scripts/release.mjs checksums release
+      - run: node scripts/release.mjs notes notes.md
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          flags=(--draft --verify-tag --title "MateIDE ${GITHUB_REF_NAME#v}" --notes-file notes.md)
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" release/* "${flags[@]}"

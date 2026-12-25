@@ -1,0 +1,78 @@
+# Installers for MateIDE. electron-vite writes the app to out/; electron-builder writes installers to dist/.
+# Changing appId or productName would make an installed MateIDE look like a different application.
+appId: com.matelabs.mateide
+productName: MateIDE
+executableName: mateide
+copyright: Copyright © 2026 MateLabs
+
+directories:
+  output: dist
+  buildResources: build
+
+# Allow list: only the compiled app, the two runtime resources and (added by electron-builder) production dependencies.
+files:
+  - out/**
+  - resources/agents/**
+  - resources/icon.png
+  - package.json
+  - "!**/*.{map,pdb}"
+  - "!node_modules/node-addon-api/**"
+  - "!node_modules/node-pty/{bin,deps,src,third_party,scripts,typings}/**"
+  - "!node_modules/node-pty/lib/**/*.test.js"
+  - "!node_modules/node-pty/build/**/{obj.target,.deps,node-addon-api}/**"
+  - "!node_modules/node-pty/node-addon-api/**"
+  # Only the prebuilt binaries of the target. Per-platform `files` blocks would replace this allow list, so it is a macro.
+  - "!node_modules/node-pty/prebuilds/!(${platform}-${arch})/**"
+
+asar: true
+asarUnpack:
+  - node_modules/node-pty/**
+
+compression: normal
+afterPack: scripts/after-pack.cjs
+# Never upload from the build: the release workflow creates the GitHub Release itself.
+publish: null
+
+linux:
+  target:
+    - { target: AppImage, arch: [x64] }
+    - { target: deb, arch: [x64] }
+  category: Development
+  icon: build/icons
+  synopsis: Desktop IDE for Claude Code and AI coding agents
+  vendor: MateLabs
+  # Pending: add a contact address ("MateLabs <address>") once the project has a public one.
+  maintainer: MateLabs
+  # electron-builder adds --no-sandbox to the AppImage launcher by default.
+  executableArgs: []
+  artifactName: MateIDE-${version}-linux-x64.${ext}
+
+deb:
+  packageCategory: devel
+  priority: optional
+
+win:
+  target:
+    - { target: nsis, arch: [x64] }
+  icon: build/icon.ico
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
+  artifactName: MateIDE-${version}-windows-x64-setup.${ext}
+
+mac:
+  target:
+    - dmg
+  category: public.app-category.developer-tools
+  icon: build/icon.icns
+  # Alpha: ad-hoc signature (required to run on Apple Silicon), not notarized. See docs/RELEASE.md to sign for real.
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  notarize: false
+  artifactName: MateIDE-${version}-macos-${arch}.${ext}

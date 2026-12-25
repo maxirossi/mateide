@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { HealthIssue, HealthResult } from "../shared";
+import { childEnv, resolveTool, spawnable } from "./env";
 import { parseFrontmatter } from "./frontmatter";
 import { sourceFor } from "./source";
 import { repoStatus } from "./status";
@@ -11,8 +12,26 @@ import { t } from "../i18n/index.ts";
 // Read-only checks of the repo's Claude Code setup (agents, commands, skills, hooks, memory) and of the tools MateIDE
 // relies on (git, gh, claude). Never writes and never fixes anything: it only says what it sees and where.
 
-const run = (cmd: string, args: string[], cwd?: string): Promise<string | null> =>
-  new Promise((resolve) => execFile(cmd, args, { cwd, timeout: 6000, encoding: "utf8" }, (e, out) => resolve(e ? null : String(out).trim())));
+/** Output of `name args`, or null when the tool is missing or fails. */
+const run = (name: string, args: string[]): Promise<string | null> => {
+  const file = resolveTool(name);
+  if (!file) return Promise.resolve(null);
+  const cmd = spawnable(file, args);
+  return new Promise((resolve) => execFile(cmd.file, cmd.args, { timeout: 6000, encoding: "utf8", env: childEnv() }, (e, out) => resolve(e ? null : String(out).trim())));
+};
+
+/** How to install a missing tool on this system. MateIDE only says it; it never installs anything. */
+function installHint(tool: "git" | "gh" | "claude" | "node", platform: string = process.platform): string {
+  const mac = platform === "darwin";
+  const win = platform === "win32";
+  const cmd = {
+    git: mac ? "xcode-select --install" : win ? "winget install --id Git.Git" : "sudo apt install git",
+    gh: mac ? "brew install gh" : win ? "winget install --id GitHub.cli" : "https://github.com/cli/cli/blob/trunk/docs/install_linux.md",
+    claude: "https://code.claude.com/docs/en/setup",
+    node: "https://nodejs.org/en/download",
+  }[tool];
+  return t("Instalación: {cmd}. Después tocá «Volver a revisar».", { cmd });
+}
 
 export async function checkHealth(root: string, ref: string | null = null): Promise<HealthResult> {
   const src = sourceFor(root, ref);
@@ -20,10 +39,17 @@ export async function checkHealth(root: string, ref: string | null = null): Prom
   const add = (level: HealthIssue["level"], scope: string, message: string, path?: string) => issues.push({ level, scope, message, path });
 
   // ---- tools ----
-  const [git, gh, ghAuth, claude] = await Promise.all([run("git", ["--version"]), run("gh", ["--version"]), run("gh", ["auth", "status"]), run("claude", ["--version"])]);
-  add(git ? "ok" : "error", t("Herramientas"), git ? git.split("\n")[0] : t("git no está instalado: MateIDE lo necesita."));
-  add(claude ? "ok" : "warn", t("Herramientas"), claude ? `Claude Code ${claude.split("\n")[0]}` : t("No encuentro la CLI `claude` en el PATH: sin ella no se pueden lanzar agentes ni usar el Asistente."));
-  add(gh ? (ghAuth !== null ? "ok" : "warn") : "warn", t("Herramientas"), gh ? (ghAuth !== null ? t("GitHub CLI con sesión iniciada.") : t("gh está instalado pero sin sesión: corré `gh auth login` para ver tus PRs.")) : t("GitHub CLI (gh) no está instalado: la sección GitHub no funciona."));
+  const [git, gh, ghAuth, claude, node, npm] = await Promise.all([run("git", ["--version"]), run("gh", ["--version"]), run("gh", ["auth", "status"]), run("claude", ["--version"]), run("node", ["--version"]), run("npm", ["--version"])]);
+  const tool = (level: HealthIssue["level"], message: string) => add(level, t("Herramientas"), message);
+  if (git) tool("ok", git.split("\n")[0]);
+  else tool("error", `${t("git no está instalado: MateIDE lo necesita.")} ${installHint("git")}`);
+  if (claude) tool("ok", `Claude Code ${claude.split("\n")[0]}`);
+  else tool("warn", `${t("No encuentro la CLI `claude` en el PATH: sin ella no se pueden lanzar agentes ni usar el Asistente.")} ${installHint("claude")}`);
+  if (!gh) tool("warn", `${t("GitHub CLI (gh) no está instalado: la sección GitHub no funciona.")} ${installHint("gh")}`);
+  else if (ghAuth !== null) tool("ok", t("GitHub CLI con sesión iniciada."));
+  else tool("warn", t("gh está instalado pero sin sesión: corré `gh auth login` para ver tus PRs."));
+  if (node && npm) tool("ok", `Node.js ${node} · npm ${npm}`);
+  else tool("warn", `${t("No encuentro Node.js o npm: hacen falta para los scripts de npm del repo y sus sugerencias en la terminal.")} ${installHint("node")}`);
 
   // ---- repo ----
   if (ref === null) {

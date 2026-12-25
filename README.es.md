@@ -4,9 +4,24 @@
 
 MateIDE es un IDE de escritorio para trabajar con Claude Code. Seguí varias sesiones, identificá qué agente necesita una respuesta y revisá los cambios junto a tu terminal y tus worktrees de Git.
 
-**Instalación desde el código fuente** · [Linux](#linux) · [macOS](#macos) · [Windows](#windows) · [Primer inicio](#primer-inicio) · [Problemas frecuentes](#problemas-frecuentes) · [Cómo contribuir](#cómo-contribuir)
+[Descargar](#descargar) · **Desde el código:** [Linux](#linux) · [macOS](#macos) · [Windows](#windows) · [Primer inicio](#primer-inicio) · [Problemas frecuentes](#problemas-frecuentes) · [Cómo contribuir](#cómo-contribuir)
 
 En desarrollo inicial · Interfaz en castellano (predeterminado) e inglés · [MIT](./LICENSE) · [MateLabs](https://matelabs.site/)
+
+## Descargar
+
+MateIDE está en **alpha**. Los instaladores no necesitan Node.js, npm, Python ni compilador; todavía no se publicó el primero. Cuando esté, va a estar en la [página de Releases](https://github.com/maxirossi/mateide/releases) (las prereleases no aparecen como "latest").
+
+| Sistema | Archivo |
+| --- | --- |
+| Linux x64 | `.deb` (recomendado) o AppImage |
+| Windows x64 (experimental) | instalador `.exe` |
+| macOS Intel / Apple Silicon (experimental) | `.dmg` |
+
+- **Instalarlo:** [guía de instalación](./docs/INSTALLATION.es.md) · [problemas frecuentes](./docs/TROUBLESHOOTING.es.md) · [cambios](./CHANGELOG.md)
+- **Ejecutar o modificar el código:** [desde el código fuente](#antes-de-empezar), más abajo.
+- **Opcional:** [Claude Code](https://code.claude.com/docs/es/setup) para los agentes y el asistente.
+- **Opcional:** [GitHub CLI](https://cli.github.com/) para los pull requests.
 
 ## Antes de empezar
 
@@ -138,15 +153,15 @@ La interfaz está en castellano e inglés. El texto en castellano es la clave de
 
 ## Desarrollo
 
-Ejecutá estas comprobaciones desde el repositorio de MateIDE. El último comando corre las pruebas del módulo de notas como ejemplo.
+Ejecutá estas comprobaciones desde el repositorio de MateIDE. `npm test` corre todos los módulos.
 
 ~~~bash
 npm run typecheck
 npm run build
-npm run test:notes
+npm test
 ~~~
 
-Usá `npm run` para listar todos los scripts. Las pruebas por módulo siguen el formato `npm run test:<nombre>` (`notes`, `observe`, `attention`, `mission`, `decisions`, `notifications`, `prompts`, `workspaces`, `zoom`, `diagrams`, `database`).
+Usá `npm run` para listar todos los scripts. Las pruebas por módulo siguen el formato `npm run test:<nombre>` (`notes`, `observe`, `attention`, `mission`, `decisions`, `notifications`, `prompts`, `workspaces`, `zoom`, `diagrams`, `database`, `env`, `release`). Packaging and releases: [docs/RELEASE.md](./docs/RELEASE.md).
 
 - `src/main/` — Proceso principal de Electron, IPC e integraciones del sistema.
 - `src/preload/index.ts` — Puente a `window.mate`.

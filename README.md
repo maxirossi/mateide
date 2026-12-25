@@ -4,9 +4,24 @@
 
 MateIDE is a desktop IDE for working with Claude Code. Follow several sessions, see which agent needs an answer, and review changes alongside your terminal and Git worktrees.
 
-**Install from source** · [Linux](#linux) · [macOS](#macos) · [Windows](#windows) · [First run](#first-run) · [Troubleshooting](#troubleshooting) · [Contributing](#contributing)
+[Download](#download) · **From source:** [Linux](#linux) · [macOS](#macos) · [Windows](#windows) · [First run](#first-run) · [Troubleshooting](#troubleshooting) · [Contributing](#contributing)
 
 Early development · Spanish (default) and English interface · [MIT](./LICENSE) · [MateLabs](https://matelabs.site/)
+
+## Download
+
+MateIDE is in **alpha**. Installers need no Node.js, npm, Python or compiler; the first one has not been published yet. When it is, it will be on the [Releases page](https://github.com/maxirossi/mateide/releases) (prereleases do not show as "latest").
+
+| System | File |
+| --- | --- |
+| Linux x64 | `.deb` (recommended) or AppImage |
+| Windows x64 (experimental) | setup `.exe` |
+| macOS Intel / Apple Silicon (experimental) | `.dmg` |
+
+- **Install it:** [installation guide](./docs/INSTALLATION.md) · [troubleshooting](./docs/TROUBLESHOOTING.md) · [changelog](./CHANGELOG.md)
+- **Run or modify the code:** [from source](#before-you-start), below.
+- **Optional:** [Claude Code](https://code.claude.com/docs/en/setup) for agents and the assistant.
+- **Optional:** [GitHub CLI](https://cli.github.com/) for pull requests.
 
 ## Before you start
 
@@ -138,15 +153,15 @@ The interface is in Spanish and English. The Spanish text is the translation key
 
 ## Development
 
-Run these checks from the MateIDE repository. The last command runs the notes tests as an example.
+Run these checks from the MateIDE repository. `npm test` runs every module.
 
 ~~~bash
 npm run typecheck
 npm run build
-npm run test:notes
+npm test
 ~~~
 
-Use `npm run` to list all scripts. Module tests follow the pattern `npm run test:<name>` (`notes`, `observe`, `attention`, `mission`, `decisions`, `notifications`, `prompts`, `workspaces`, `zoom`, `diagrams`, `database`).
+Use `npm run` to list all scripts. Module tests follow the pattern `npm run test:<name>` (`notes`, `observe`, `attention`, `mission`, `decisions`, `notifications`, `prompts`, `workspaces`, `zoom`, `diagrams`, `database`, `env`, `release`). Packaging and releases: [docs/RELEASE.md](./docs/RELEASE.md).
 
 - `src/main/` — Electron main process, IPC and system integrations.
 - `src/preload/index.ts` — Bridge to `window.mate`.

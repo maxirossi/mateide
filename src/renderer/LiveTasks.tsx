@@ -36,7 +36,7 @@ export const agoText = (ms: number, now: number): string => {
   return s < 5 ? t("ahora") : s < 60 ? t("hace {n} s", { n: s }) : s < 3600 ? t("hace {n} min", { n: Math.round(s / 60) }) : t("hace {n} h", { n: Math.round(s / 3600) });
 };
 const short = (t: string, n = 90) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
-const base = (p: string) => p.split("/").filter(Boolean).slice(-1)[0] ?? p;
+const base = (p: string) => p.split(/[\\/]/).filter(Boolean).slice(-1)[0] ?? p;
 
 function Elapsed({ since, until }: { since: number | null; until?: number | null }) {
   const now = useNow();

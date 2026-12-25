@@ -538,6 +538,8 @@ export interface ClaudeAccount { loggedIn: boolean; email: string | null; org: s
 export interface MateApi {
   initialLang: "es" | "en";
   version: string;
+  /** process.platform of the main process. */
+  platform: string;
   setLang(lang: "es" | "en"): Promise<void>;
   onLangChanged(cb: (lang: "es" | "en") => void): () => void;
   /** null when the CLI is missing or cannot say. */

@@ -141,8 +141,11 @@ export function claudeAgentSuggestions(query: string, ctx: SuggestContext): Sugg
   return [...starts, ...has].slice(0, MAX_MENTIONS).map((a) => ({ label: `@agent-${a.name}`, insert: `@agent-${a.name} `, replaceLen: query.length + 2, kind: "agent" as const, detail: t("Agente · {description}", { description: firstSentence(a.description) }), raw: true }));
 }
 
-/** POSIX single-quote escaping: the text reaches the program exactly as typed (quotes, $, backticks, ! included). */
-export const shQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+/** The OS of the terminal the command is typed into ("linux" outside the app, i.e. in tests). */
+const shellPlatform = (): string => (globalThis as { mate?: { platform?: string } }).mate?.platform ?? "linux";
+
+/** Single-quote escaping for the user's shell (POSIX, or PowerShell on Windows): quotes, $, backticks and ! stay literal. */
+export const shQuote = (s: string, platform: string = shellPlatform()) => (platform === "win32" ? `'${s.replace(/['\u2018\u2019]/g, "$&$&")}'` : `'${s.replace(/'/g, `'\\''`)}'`);
 
 export type MentionKind = "agent" | "slash" | "skill" | "script";
 export interface MentionParts {

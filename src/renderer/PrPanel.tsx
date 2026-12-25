@@ -1,3 +1,4 @@
+import { shQuote } from "./suggest";
 import { useEffect, useRef, useState } from "react";
 import type { PrDetailResult, PrInfo } from "../shared";
 import { ConfirmDialog } from "./Dialog";
@@ -12,7 +13,6 @@ import { t } from "../i18n/index.ts";
 const open = (url: string) => void window.mate.openExternal(url);
 
 /** Single-quotes a value for the shell, so a PR title can never break out of the command that carries it. */
-const sh = (v: string) => `'${v.replace(/'/g, `'\\''`)}'`;
 
 /** GitHub actions in flight (key = "merge|repo#n"). They outlive the panel: closing it must not cancel or hide the result. */
 const inflight = new Set<string>();
@@ -67,7 +67,7 @@ export function PrPanel({ pr, login, onClose, onChanged, onTerminal }: { pr: PrI
   const investigate = () => {
     const branches = detail?.ok ? t(", rama {head} hacia {base}", { head: detail.detail.head, base: detail.detail.base }) : "";
     const prompt = t('El PR {repo}#{number} ("{title}", {url}{branches}) tiene los checks en rojo. Averiguá por qué: usá gh (gh pr checks {number} -R {repo}, gh run view <id> --log-failed) para ver qué check falló y leé el log del fallo. Decime la causa concreta, si es un problema del PR o del entorno (flaky, infra), y proponé el arreglo; no cambies nada todavía.', { repo: pr.repo, number: pr.number, title: pr.title, url: pr.url, branches });
-    onTerminal(`claude ${sh(prompt)}`, `checks · ${pr.repo.split("/").pop()}#${pr.number}`);
+    onTerminal(`claude ${shQuote(prompt)}`, `checks · ${pr.repo.split("/").pop()}#${pr.number}`);
   };
   const merge = () => {
     setMerging(false);
@@ -76,7 +76,7 @@ export function PrPanel({ pr, login, onClose, onChanged, onTerminal }: { pr: PrI
   // Opens Claude Code in a terminal asking for a review of the PR; nothing is posted to GitHub from here.
   const review = () => {
     const prompt = t('Revisá el PR {repo}#{number} ("{title}", {url}). Usá gh (gh pr view {number} -R {repo}, gh pr diff {number} -R {repo}) para leerlo. Decime los problemas de correctitud, seguridad y tests que veas, ordenados por gravedad. No publiques nada en GitHub.', { repo: pr.repo, number: pr.number, title: pr.title, url: pr.url });
-    onTerminal(`claude ${sh(prompt)}`, `review · ${pr.repo.split("/").pop()}#${pr.number}`);
+    onTerminal(`claude ${shQuote(prompt)}`, `review · ${pr.repo.split("/").pop()}#${pr.number}`);
   };
   const approve = () => {
     setConfirming(false);

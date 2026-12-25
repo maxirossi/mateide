@@ -259,7 +259,7 @@ export function App() {
 
   // Each window says which project it shows, to tell two windows apart in the taskbar.
   useEffect(() => {
-    document.title = snapshot ? `${snapshot.root.split("/").slice(-1)[0]} · MateIDE` : "MateIDE";
+    document.title = snapshot ? `${snapshot.root.split(/[\\/]/).slice(-1)[0]} · MateIDE` : "MateIDE";
   }, [snapshot?.root]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickRepo = () =>
@@ -439,7 +439,7 @@ export function App() {
               </button>
             )}
           </div>
-          {snapshot && <p className="repo-name" title={snapshot.root}>{snapshot.root.split("/").slice(-1)[0]}</p>}
+          {snapshot && <p className="repo-name" title={snapshot.root}>{snapshot.root.split(/[\\/]/).slice(-1)[0]}</p>}
           {snapshot && (
             <BranchPicker
               key={`${snapshot.root}:${stamp}`}

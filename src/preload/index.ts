@@ -7,6 +7,7 @@ const boot = ipcRenderer.sendSync("app:boot") as { lang: MateApi["initialLang"];
 const api: MateApi = {
   initialLang: boot.lang,
   version: boot.version,
+  platform: process.platform,
   setLang: (lang) => ipcRenderer.invoke("lang:set", lang),
   onLangChanged: (cb) => {
     const h = (_e: unknown, lang: Parameters<typeof cb>[0]) => cb(lang);
