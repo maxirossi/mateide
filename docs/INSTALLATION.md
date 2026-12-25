@@ -4,7 +4,7 @@
 
 The installers need no Node.js, npm, Python or compiler. MateIDE is in **alpha**.
 
-Download the files from the [Releases page](https://github.com/maxirossi/mateide/releases). Alpha versions are prereleases, so they do not show up under "latest": pick the version from the list. If the list is empty, nothing has been published yet; [run it from source](../README.md#before-you-start).
+Download the files from the [Download section of the README](../README.md#download). To build it yourself, [run it from source](../README.md#before-you-start).
 
 Windows and macOS builds are experimental. The examples use version 0.1.0-alpha.1.
 

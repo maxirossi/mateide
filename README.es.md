@@ -10,13 +10,16 @@ En desarrollo inicial · Interfaz en castellano (predeterminado) e inglés · [M
 
 ## Descargar
 
-MateIDE está en **alpha**. Los instaladores no necesitan Node.js, npm, Python ni compilador; todavía no se publicó el primero. Cuando esté, va a estar en la [página de Releases](https://github.com/maxirossi/mateide/releases) (las prereleases no aparecen como "latest").
+MateIDE está en **alpha** (0.1.0-alpha.1). Los instaladores no necesitan Node.js, npm, Python ni compilador.
 
-| Sistema | Archivo |
+| Sistema | Descarga |
 | --- | --- |
-| Linux x64 | `.deb` (recomendado) o AppImage |
-| Windows x64 (experimental) | instalador `.exe` |
-| macOS Intel / Apple Silicon (experimental) | `.dmg` |
+| Linux x64 | [`.deb`](https://mateide.com/downloads/v0.1.0-alpha.1/MateIDE-0.1.0-alpha.1-linux-x64.deb) (recomendado) · [AppImage](https://mateide.com/downloads/v0.1.0-alpha.1/MateIDE-0.1.0-alpha.1-linux-x64.AppImage) |
+| Windows x64 (experimental) | [instalador `.exe`](https://mateide.com/downloads/v0.1.0-alpha.1/MateIDE-0.1.0-alpha.1-windows-x64-setup.exe) |
+| macOS Intel (experimental) | [`.dmg`](https://mateide.com/downloads/v0.1.0-alpha.1/MateIDE-0.1.0-alpha.1-macos-x64.dmg) |
+| macOS Apple Silicon (experimental) | [`.dmg`](https://mateide.com/downloads/v0.1.0-alpha.1/MateIDE-0.1.0-alpha.1-macos-arm64.dmg) |
+
+[SHA256SUMS.txt](https://mateide.com/downloads/v0.1.0-alpha.1/SHA256SUMS.txt) · Los instaladores no están firmados con un certificado comercial: Windows y macOS van a advertir al abrirlos.
 
 - **Instalarlo:** [guía de instalación](./docs/INSTALLATION.es.md) · [problemas frecuentes](./docs/TROUBLESHOOTING.es.md) · [cambios](./CHANGELOG.md)
 - **Ejecutar o modificar el código:** [desde el código fuente](#antes-de-empezar), más abajo.

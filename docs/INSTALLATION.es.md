@@ -4,7 +4,7 @@
 
 Los instaladores no necesitan Node.js, npm, Python ni compilador. MateIDE está en **alpha**.
 
-Descargá los archivos desde la [página de Releases](https://github.com/maxirossi/mateide/releases). Las alpha son prereleases y no aparecen como "latest": elegí la versión en la lista. Si la lista está vacía, todavía no se publicó ninguna; [ejecutalo desde el código](../README.es.md#antes-de-empezar).
+Descargá los archivos desde la [sección Descargar del README](../README.es.md#descargar). Para compilarlo vos, [ejecutalo desde el código](../README.es.md#antes-de-empezar).
 
 Las versiones para Windows y macOS son experimentales. Los ejemplos usan la 0.1.0-alpha.1.
 
