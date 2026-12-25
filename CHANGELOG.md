@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.0-alpha.3]
 
 - Database: the schema is now rebuilt from Alembic migrations too, without running any Python.
 

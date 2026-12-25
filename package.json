@@ -2,7 +2,7 @@
   "name": "mateide",
   "productName": "MateIDE",
   "description": "Open-source desktop development environment for Claude Code and AI coding agents.",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.3",
   "private": true,
   "license": "MIT",
   "author": "MateLabs",
