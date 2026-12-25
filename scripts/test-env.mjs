@@ -36,12 +36,14 @@ test("child processes get one PATH and nothing pointing into the AppImage", () =
 test("a tool is found in a folder with spaces and accents; a folder or a missing tool is not", () => {
   const dir = join(tmp, "mis herramientas ñ");
   mkdirSync(join(dir, "gh"), { recursive: true });
-  writeFileSync(join(dir, "claude"), "#!/bin/sh\n");
-  chmodSync(join(dir, "claude"), 0o755);
+  // Real files, so this one runs as the system it is on: its path format and its executable names.
+  const claude = join(dir, process.platform === "win32" ? "claude.exe" : "claude");
+  writeFileSync(claude, "#!/bin/sh\n");
+  chmodSync(claude, 0o755);
   const env = { PATH: dir };
-  assert.equal(resolveTool("claude", "linux", env), join(dir, "claude"));
-  assert.notEqual(resolveTool("gh", "linux", env), join(dir, "gh"));
-  assert.equal(resolveTool("no-such-tool-mateide", "linux", env), null);
+  assert.equal(resolveTool("claude", process.platform, env), claude);
+  assert.notEqual(resolveTool("gh", process.platform, env), join(dir, "gh"));
+  assert.equal(resolveTool("no-such-tool-mateide", process.platform, env), null);
 });
 
 test("npm .cmd shims are opened instead of going through cmd.exe", () => {

@@ -66,6 +66,8 @@ jobs:
         run: npm test
       - name: Tests (tool detection and release checks)
         if: runner.os != 'Linux'
+        # bash stops at the first failure; PowerShell would only report the last command.
+        shell: bash
         run: |
           npm run test:env
           npm run test:release
