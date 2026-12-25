@@ -17,7 +17,8 @@ const run = (name: string, args: string[]): Promise<string | null> => {
   const file = resolveTool(name);
   if (!file) return Promise.resolve(null);
   const cmd = spawnable(file, args);
-  return new Promise((resolve) => execFile(cmd.file, cmd.args, { timeout: 6000, encoding: "utf8", env: childEnv() }, (e, out) => resolve(e ? null : String(out).trim())));
+  return new Promise<string | null>((resolve) => execFile(cmd.file, cmd.args, { timeout: 6000, encoding: "utf8", env: childEnv() }, (e, out) => resolve(e ? null : String(out).trim())))
+    .catch(() => null); // Windows throws at once for a launcher it cannot start: one odd tool must not break the whole check
 };
 
 /** How to install a missing tool on this system. MateIDE only says it; it never installs anything. */

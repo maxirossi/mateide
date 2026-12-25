@@ -54,6 +54,15 @@ test("npm .cmd shims are opened instead of going through cmd.exe", () => {
   assert.deepEqual(spawnable("/usr/bin/claude", ["x"], "linux"), { file: "/usr/bin/claude", args: ["x"] });
 });
 
+test("npm's own launcher, which the generic shim reading does not cover, runs its script with node", () => {
+  const dir = join(tmp, "nodejs");
+  mkdirSync(join(dir, "node_modules", "npm", "bin"), { recursive: true });
+  writeFileSync(join(dir, "node.exe"), "");
+  writeFileSync(join(dir, "node_modules", "npm", "bin", "npm-cli.js"), "");
+  writeFileSync(join(dir, "npm.cmd"), 'SET "NPM_CLI_JS=%~dp0\\node_modules\\npm\\bin\\npm-cli.js"\r\n"%NODE_EXE%" "%NPM_CLI_JS%" %*\r\n');
+  assert.deepEqual(spawnable(join(dir, "npm.cmd"), ["--version"], "win32"), { file: join(dir, "node.exe"), args: [join(dir, "node_modules", "npm", "bin", "npm-cli.js"), "--version"] });
+});
+
 test("quoting follows the shell of the platform", () => {
   assert.equal(shQuote("it's $HOME", "linux"), `'it'\\''s $HOME'`);
   assert.equal(shQuote("it's $HOME", "win32"), "'it''s $HOME'");

@@ -2,7 +2,7 @@
 // An app opened from an icon does not get the PATH of the terminal: macOS and Linux desktops give a minimal one, so the
 // PATH of the login shell is read once and the usual install folders are appended. No Electron here: it is unit tested.
 import { spawn } from "node:child_process";
-import { accessSync, constants, readdirSync, readFileSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";
 
@@ -141,11 +141,16 @@ export const shimTarget = (content: string): string | null => /"%(?:~dp0|dp0%)\\
 export function spawnable(file: string, args: string[], platform: string = process.platform): { file: string; args: string[] } {
   if (platform !== "win32" || !/\.(cmd|bat)$/i.test(file)) return { file, args };
   try {
-    const target = shimTarget(readFileSync(file, "utf8"));
-    if (target) {
-      const full = join(dirname(file), ...target.split("\\"));
+    const dir = dirname(file);
+    // npm and npx ship their own hand-written launchers, which name their script through variables.
+    const own = /(?:^|[\\/])(npm|npx)\.cmd$/i.exec(file)?.[1].toLowerCase();
+    const bundled = own ? join(dir, "node_modules", "npm", "bin", `${own}-cli.js`) : null;
+    const target = bundled && existsSync(bundled) ? null : shimTarget(readFileSync(file, "utf8"));
+    const full = target ? join(dir, ...target.split("\\")) : bundled;
+    if (full) {
       if (/\.exe$/i.test(full)) return { file: full, args };
-      const node = resolveTool("node", platform);
+      const beside = join(dir, "node.exe");
+      const node = existsSync(beside) ? beside : resolveTool("node", platform);
       if (node) return { file: node, args: [full, ...args] };
     }
   } catch {
