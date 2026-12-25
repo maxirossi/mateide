@@ -10,16 +10,16 @@ Early development · Spanish (default) and English interface · [MIT](./LICENSE)
 
 ## Download
 
-MateIDE is in **alpha** (0.1.0-alpha.2). Installers need no Node.js, npm, Python or compiler.
+MateIDE is in **alpha** (0.1.0-alpha.3). Installers need no Node.js, npm, Python or compiler.
 
 | System | Download |
 | --- | --- |
-| Linux x64 | [`.deb`](https://github.com/maxirossi/mateide/releases/download/v0.1.0-alpha.2/MateIDE-0.1.0-alpha.2-linux-x64.deb) (recommended) · [AppImage](https://github.com/maxirossi/mateide/releases/download/v0.1.0-alpha.2/MateIDE-0.1.0-alpha.2-linux-x64.AppImage) |
-| Windows x64 (experimental) | [setup `.exe`](https://github.com/maxirossi/mateide/releases/download/v0.1.0-alpha.2/MateIDE-0.1.0-alpha.2-windows-x64-setup.exe) |
-| macOS Intel (experimental) | [`.dmg`](https://github.com/maxirossi/mateide/releases/download/v0.1.0-alpha.2/MateIDE-0.1.0-alpha.2-macos-x64.dmg) |
-| macOS Apple Silicon (experimental) | [`.dmg`](https://github.com/maxirossi/mateide/releases/download/v0.1.0-alpha.2/MateIDE-0.1.0-alpha.2-macos-arm64.dmg) |
+| Linux x64 | [`.deb`](https://github.com/maxirossi/mateide/releases/download/v0.1.0-alpha.3/MateIDE-0.1.0-alpha.3-linux-x64.deb) (recommended) · [AppImage](https://github.com/maxirossi/mateide/releases/download/v0.1.0-alpha.3/MateIDE-0.1.0-alpha.3-linux-x64.AppImage) |
+| Windows x64 (experimental) | [setup `.exe`](https://github.com/maxirossi/mateide/releases/download/v0.1.0-alpha.3/MateIDE-0.1.0-alpha.3-windows-x64-setup.exe) |
+| macOS Intel (experimental) | [`.dmg`](https://github.com/maxirossi/mateide/releases/download/v0.1.0-alpha.3/MateIDE-0.1.0-alpha.3-macos-x64.dmg) |
+| macOS Apple Silicon (experimental) | [`.dmg`](https://github.com/maxirossi/mateide/releases/download/v0.1.0-alpha.3/MateIDE-0.1.0-alpha.3-macos-arm64.dmg) |
 
-[SHA256SUMS.txt](https://github.com/maxirossi/mateide/releases/download/v0.1.0-alpha.2/SHA256SUMS.txt) · The installers are not signed with a commercial certificate, so Windows and macOS will warn on first launch.
+[SHA256SUMS.txt](https://github.com/maxirossi/mateide/releases/download/v0.1.0-alpha.3/SHA256SUMS.txt) · The installers are not signed with a commercial certificate, so Windows and macOS will warn on first launch.
 
 - **Install it:** [installation guide](./docs/INSTALLATION.md) · [troubleshooting](./docs/TROUBLESHOOTING.md) · [changelog](./CHANGELOG.md)
 - **Run or modify the code:** [from source](#before-you-start), below.
