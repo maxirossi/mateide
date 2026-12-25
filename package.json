@@ -25,7 +25,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "npm run test:notes && npm run test:diagrams && npm run test:database && npm run test:observe && npm run test:attention && npm run test:mission && npm run test:notifications && npm run test:decisions && npm run test:prompts && npm run test:workspaces && npm run test:zoom && npm run test:env && npm run test:release && npm run test:open",
+    "test": "npm run test:notes && npm run test:diagrams && npm run test:database && npm run test:observe && npm run test:attention && npm run test:mission && npm run test:notifications && npm run test:decisions && npm run test:prompts && npm run test:workspaces && npm run test:zoom && npm run test:env && npm run test:release && npm run test:open && npm run test:update",
     "pack": "npm run build && electron-builder --dir --publish never",
     "dist": "npm run build && electron-builder --publish never",
     "dist:linux": "npm run build && electron-builder --linux --x64 --publish never",
@@ -51,9 +51,12 @@
     "test:zoom": "node scripts/test-zoom.mjs",
     "test:env": "node scripts/test-env.mjs",
     "test:release": "node scripts/test-release.mjs",
-    "test:open": "node scripts/test-open.mjs"
+    "test:open": "node scripts/test-open.mjs",
+    "test:update": "node scripts/test-update.mjs",
+    "release:prepare": "node scripts/release.mjs prepare"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "node-pty": "^1.1.0",
     "typescript": "^5.9.3",
     "yaml": "^2.9.1"

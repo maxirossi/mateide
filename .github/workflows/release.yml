@@ -39,10 +39,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-x64, runner: ubuntu-24.04, script: "dist:linux", files: "dist/*.AppImage\ndist/*.deb" }
-          - { name: windows-x64, runner: windows-2022, script: "dist:win", files: "dist/*-setup.exe" }
+          - { name: linux-x64, runner: ubuntu-24.04, script: "dist:linux", files: "dist/*.AppImage\ndist/*.deb\ndist/latest*.yml" }
+          - { name: windows-x64, runner: windows-2022, script: "dist:win", files: "dist/*-setup.exe\ndist/*.blockmap\ndist/latest*.yml" }
           - { name: macos-x64, runner: macos-15-intel, script: "dist:mac:x64", files: "dist/*.dmg" }
-          - { name: macos-arm64, runner: macos-15, script: "dist:mac:arm64", files: "dist/*.dmg" }
+          - { name: macos-arm64, runner: macos-15, script: "dist:mac:arm64", files: "dist/*.dmg\ndist/latest*.yml" }
     steps:
       - uses: actions/checkout@v7
         with:

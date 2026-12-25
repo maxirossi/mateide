@@ -34,6 +34,7 @@ import { projectDir } from "./transcript";
 import { usageReport } from "./usage";
 import { adoptWorkspace, archiveWorkspace, createWorkspace, diagnoseWorkspace, knownWorkspace, listWorkspaces, otherWorktrees, previewCreate, repairWorkspace, workspaceChanges } from "./workspaces";
 import { nextZoom, savedZoom, zoomAction } from "./zoom";
+import { checkForUpdates, startUpdates } from "./updater";
 import { createTerminal, foreground, killAll, killOwned, killTerminal, npmScripts, resizeTerminal, writeTerminal } from "./terminal";
 
 // MATEIDE_USER_DATA points the app at a separate data folder (tests, screenshots) so real notes and settings are never touched.
@@ -43,7 +44,7 @@ if (process.platform === "win32") app.setAppUserModelId("com.matelabs.mateide");
 
 const settingsPath = () => join(app.getPath("userData"), "settings.json");
 
-type Settings = { lastRepo?: string; agentsOfferDismissed?: string[]; zoom?: number; lang?: Lang };
+type Settings = { lastRepo?: string; agentsOfferDismissed?: string[]; zoom?: number; lang?: Lang; checkUpdates?: boolean };
 
 function readSettings(): Settings {
   try {
@@ -53,6 +54,7 @@ function readSettings(): Settings {
   }
 }
 
+const autoUpdates = () => readSettings().checkUpdates !== false;
 const readLastRepo = () => readSettings().lastRepo ?? null;
 
 /** Repo each window has open, so a reloaded window gets its own back and a new window does not start on the other one's. */
@@ -199,11 +201,16 @@ function changeLang(lang: Lang): void {
 function installMenu(): void {
   const send = (action: MenuAction) => {
     if (action === "window:new") return createWindow(true);
+    if (action === "help:updates") return void checkForUpdates(true);
+    if (action === "help:updates-auto") {
+      writeSettings({ checkUpdates: !autoUpdates() });
+      return installMenu();
+    }
     if (action === "lang:es" || action === "lang:en") return changeLang(action === "lang:en" ? "en" : "es");
     const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
     if (win && !win.isDestroyed()) win.webContents.send("app:menu", action);
   };
-  Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate(send)));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate(send, process.platform, autoUpdates())));
 }
 
 app.whenReady().then(async () => {
@@ -462,6 +469,7 @@ app.whenReady().then(async () => {
   if (launchFolder) openFolder(launchFolder);
   else createWindow();
   startGithubWatcher();
+  startUpdates(autoUpdates);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

@@ -72,6 +72,10 @@ MateIDE starts without them; the **Health** section says which ones are missing 
 
 MateIDE never installs them and ships no credentials.
 
+## Updates
+
+MateIDE tells you when there is a new version and installs it if you accept (AppImage, `.deb` and Windows; the `.deb` asks for your password). On macOS it opens the download page. You can check by hand or turn the notice off under **Help**. 0.1.0-alpha.1 does not update itself: download the next one by hand.
+
 ## Your data
 
 Notes and settings live outside the installation and are kept when you update or uninstall: `~/.config/MateIDE` (Linux), `%APPDATA%\MateIDE` (Windows), `~/Library/Application Support/MateIDE` (macOS).

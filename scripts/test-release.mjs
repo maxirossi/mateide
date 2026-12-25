@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { changelogEntry, checkTag, checksums, installers, notes, verify } from "./release.mjs";
+import { changelogEntry, checkTag, checksums, installers, notes, stampChangelog, updateFiles, verify, verifyUpdates } from "./release.mjs";
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok - ${name}`); };
@@ -31,6 +31,19 @@ test("missing or wrong files are reported; good ones pass and get checksums", ()
   assert.match(checksums(dir, "1.0.0"), /^[0-9a-f]{64} {2}MateIDE-1\.0\.0-linux-x64\.AppImage\n/);
   writeFileSync(join(dir, "MateIDE-1.0.0-windows-x64-setup.exe"), "no");
   assert.match(verify(dir, "1.0.0", 1).join(), /windows.*format/);
+});
+
+test("update files must exist and name this version", () => {
+  assert.equal(verifyUpdates(dir, "1.0.0-alpha.2").length, 3);
+  for (const f of updateFiles) writeFileSync(join(dir, f), "version: 1.0.0-alpha.2\n");
+  assert.deepEqual(verifyUpdates(dir, "1.0.0-alpha.2"), []);
+  writeFileSync(join(dir, "latest.yml"), "version: 1.0.0-alpha.1\n");
+  assert.match(verifyUpdates(dir, "1.0.0-alpha.2").join(), /latest\.yml: not for/);
+});
+
+test("preparing a version renames the Unreleased section", () => {
+  assert.equal(stampChangelog("## [Unreleased]\n\nx\n", "1.0.0"), "## [1.0.0]\n\nx\n");
+  assert.throws(() => stampChangelog("## [1.0.0]\n", "1.0.1"), /Unreleased/);
 });
 
 test("the notes hold only the entry of that version and link to its tag", () => {

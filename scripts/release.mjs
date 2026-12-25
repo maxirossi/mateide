@@ -1,10 +1,12 @@
 // Release checks and files, used by .github/workflows/release.yml (and runnable by hand).
+//   npm run release:prepare -- <version|prerelease|patch|minor|major>   sets the version and dates the changelog
 //   node scripts/release.mjs check-tag v0.1.0-alpha.1   the tag matches package.json
 //   node scripts/release.mjs verify <dir>               every installer is there and looks like its format
 //   node scripts/release.mjs checksums <dir>            writes <dir>/SHA256SUMS.txt
 //   node scripts/release.mjs notes <file>               writes the release notes (CHANGELOG entry + download table)
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, fstatSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,6 +51,23 @@ export function verify(dir, version, minBytes = 20 * 1024 * 1024) {
   return problems;
 }
 
+/** The files installed copies read to find an update (Linux, Windows, macOS), prereleases included. */
+export const updateFiles = ["latest-linux.yml", "latest.yml", "latest-mac.yml"];
+
+/** Missing update files, or ones written for another version: without them installed copies never see the release. */
+export function verifyUpdates(dir, version) {
+  return updateFiles.flatMap((file) => {
+    if (!existsSync(join(dir, file))) return [`${file}: missing`];
+    return readFileSync(join(dir, file), "utf8").split(/\r?\n/).includes(`version: ${version}`) ? [] : [`${file}: not for version ${version}`];
+  });
+}
+
+/** Turns the "Unreleased" section into the one of this version. */
+export function stampChangelog(text, version) {
+  if (!/^## \[Unreleased\]/m.test(text)) throw new Error('CHANGELOG.md has no "## [Unreleased]" section with the changes of this version.');
+  return text.replace(/^## \[Unreleased\].*$/m, `## [${version}]`);
+}
+
 /** Same format `sha256sum -c` and `shasum -a 256 -c` read. */
 export const checksums = (dir, version) =>
   installers(version).map(({ file }) => `${createHash("sha256").update(readFileSync(join(dir, file))).digest("hex")}  ${file}\n`).join("");
@@ -70,18 +89,32 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const [command, arg] = process.argv.slice(2);
   const { version } = pkg();
   try {
-    if (command === "check-tag") {
+    if (command === "prepare") {
+      const file = new URL("../CHANGELOG.md", import.meta.url);
+      const changelog = readFileSync(file, "utf8");
+      stampChangelog(changelog, "0.0.0"); // fails before anything is changed
+      if (!arg || !process.env.npm_execpath) throw new Error("usage: npm run release:prepare -- <version|prerelease|patch|minor|major>");
+      const npm = (...a) => execFileSync(process.execPath, [process.env.npm_execpath, "version", ...a, "--no-git-tag-version"], { stdio: "pipe" });
+      npm(arg);
+      const next = pkg().version;
+      if (!VERSION.test(next)) {
+        npm(version);
+        throw new Error(`Unsupported version "${next}": use X.Y.Z or X.Y.Z-(alpha|beta|rc).N`);
+      }
+      writeFileSync(file, stampChangelog(changelog, next));
+      console.log(`version ${next}. Review, commit, then: git tag -a v${next} -m "MateIDE ${next}" && git push origin main v${next}`);
+    } else if (command === "check-tag") {
       const r = checkTag(arg, version);
       console.log(`version=${r.version}\nprerelease=${r.prerelease}`);
     } else if (command === "verify") {
-      const problems = verify(arg, version);
+      const problems = [...verify(arg, version), ...verifyUpdates(arg, version)];
       if (problems.length) throw new Error(problems.join("\n"));
       console.log(`all ${installers(version).length} installers verified`);
     } else if (command === "checksums") {
       writeFileSync(join(arg, "SHA256SUMS.txt"), checksums(arg, version));
     } else if (command === "notes") {
       writeFileSync(arg, notes(readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8"), version));
-    } else throw new Error("usage: release.mjs check-tag <tag> | verify <dir> | checksums <dir> | notes <file>");
+    } else throw new Error("usage: release.mjs prepare <version> | check-tag <tag> | verify <dir> | checksums <dir> | notes <file>");
   } catch (e) {
     console.error(e.message);
     process.exit(1);

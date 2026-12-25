@@ -4,6 +4,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- MateIDE updates itself: it tells you when there is a new version and installs it if you accept (AppImage, .deb, Windows). On macOS it opens the download page.
 - Drag a folder onto the window to open it.
 - Open a folder from the terminal with `matecode <folder>` (.deb, or `npm run install:cli` from source). A second launch now reuses the running MateIDE: it focuses the window with that folder or opens a new one.
 

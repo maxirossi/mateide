@@ -24,10 +24,12 @@ export type MenuAction =
   | "theme:system"
   | "lang:es"
   | "lang:en"
-  | "help:about";
+  | "help:about"
+  | "help:updates"
+  | "help:updates-auto";
 
 export const MENU_ACTIONS: ReadonlySet<string> = new Set<MenuAction>([
-  "repo:open", "window:new", "terminal:new", "terminal:split", "terminal:dock", "terminal:toggle", "terminal:claude-new", "terminal:claude-continue", "terminal:claude-resume", "terminal:agents", "terminal:maximize", "terminal:hide", "terminal:kill", "theme:light", "theme:dark", "theme:matrix", "theme:system", "lang:es", "lang:en", "help:about",
+  "repo:open", "window:new", "terminal:new", "terminal:split", "terminal:dock", "terminal:toggle", "terminal:claude-new", "terminal:claude-continue", "terminal:claude-resume", "terminal:agents", "terminal:maximize", "terminal:hide", "terminal:kill", "theme:light", "theme:dark", "theme:matrix", "theme:system", "lang:es", "lang:en", "help:about", "help:updates", "help:updates-auto",
 ]);
 
 /**
@@ -35,7 +37,7 @@ export const MENU_ACTIONS: ReadonlySet<string> = new Set<MenuAction>([
  * accelerator. The terminal shortcuts are shown but not registered (`registerAccelerator: false`): the page handles those keys itself,
  * and registering them here as well would toggle the panel twice.
  */
-export function buildMenuTemplate(send: (action: MenuAction) => void, platform: string = process.platform): MenuItemConstructorOptions[] {
+export function buildMenuTemplate(send: (action: MenuAction) => void, platform: string = process.platform, autoUpdates = true): MenuItemConstructorOptions[] {
   const go = (action: MenuAction) => () => send(action);
   return [
     ...(platform === "darwin" ? [{ role: "appMenu" } as MenuItemConstructorOptions] : []),
@@ -113,6 +115,11 @@ export function buildMenuTemplate(send: (action: MenuAction) => void, platform: 
       ],
     },
     { label: t("Ventana"), submenu: [{ role: "minimize", label: t("Minimizar") }, { role: "zoom", label: t("Maximizar") }] },
-    { label: t("Ayuda"), submenu: [{ label: t("Acerca de MateIDE"), click: go("help:about") }] },
+    { label: t("Ayuda"), submenu: [
+      { label: t("Buscar actualizaciones…"), click: go("help:updates") },
+      { label: t("Buscar actualizaciones automáticamente"), type: "checkbox", checked: autoUpdates, click: go("help:updates-auto") },
+      { type: "separator" },
+      { label: t("Acerca de MateIDE"), click: go("help:about") },
+    ] },
   ];
 }

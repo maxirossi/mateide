@@ -72,6 +72,10 @@ MateIDE abre sin ellas; la sección **Salud** dice cuáles faltan y cómo instal
 
 MateIDE no las instala y no distribuye credenciales.
 
+## Actualizaciones
+
+MateIDE avisa cuando hay una versión nueva y la instala si aceptás (AppImage, `.deb` y Windows; el `.deb` pide la contraseña). En macOS abre la página de descarga. Se puede buscar a mano o desactivar el aviso desde **Ayuda**. La 0.1.0-alpha.1 no se actualiza sola: bajá la siguiente a mano.
+
 ## Tus datos
 
 Las notas y preferencias viven fuera de la instalación y se conservan al actualizar o desinstalar: `~/.config/MateIDE` (Linux), `%APPDATA%\MateIDE` (Windows), `~/Library/Application Support/MateIDE` (macOS).

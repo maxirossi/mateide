@@ -30,8 +30,12 @@ asarUnpack:
 
 compression: normal
 afterPack: scripts/after-pack.cjs
-# Never upload from the build: the release workflow creates the GitHub Release itself.
-publish: null
+# Where installed copies look for updates. The build never uploads (--publish never): it only writes the update files
+# (*.yml, *.blockmap) that the release workflow attaches to the GitHub Release.
+publish:
+  provider: github
+  owner: maxirossi
+  repo: mateide
 
 linux:
   target:
