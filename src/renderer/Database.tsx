@@ -209,8 +209,8 @@ export function DatabaseView({ root, onOpenFile }: { root: string; onOpenFile: (
         {!busy && (
           <div className="dg-empty">
             <h2>{tr("Entendé la estructura de datos de este repositorio")}</h2>
-            <p className="muted">{rich(tr("Se leen migraciones SQL (Flyway, golang-migrate, goose/dbmate, Prisma, SQL numerado), archivos de esquema y {prisma}, y se reconstruye el esquema que describen: tablas, columnas, claves, índices y relaciones, con el archivo y las líneas de cada dato. No hace falta una base ni credenciales, y no se ejecuta nada."), { prisma: <code>schema.prisma</code> })}</p>
-            <p className="muted small">{tr("Otros formatos (Knex, TypeORM, Sequelize, Django, Alembic, Laravel, Rails, Liquibase) se detectan pero no se interpretan todavía.")}</p>
+            <p className="muted">{rich(tr("Se leen migraciones de Alembic y SQL (Flyway, golang-migrate, goose/dbmate, Prisma, SQL numerado), archivos de esquema y {prisma}, y se reconstruye el esquema que describen: tablas, columnas, claves, índices y relaciones, con el archivo y las líneas de cada dato. No hace falta una base ni credenciales, y no se ejecuta nada."), { prisma: <code>schema.prisma</code> })}</p>
+            <p className="muted small">{tr("Otros formatos (Knex, TypeORM, Sequelize, Django, Laravel, Rails, Liquibase) se detectan pero no se interpretan todavía.")}</p>
           </div>
         )}
       </div>

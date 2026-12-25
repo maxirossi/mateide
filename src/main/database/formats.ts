@@ -9,6 +9,7 @@ export const DB_ANALYZER_VERSION = "db-sql@1";
 
 // Getters: translated when read, not when the module loads.
 export const SUPPORTED = [
+  { framework: "Alembic", get note() { return tr("upgrade() leído sin ejecutar Python, en el orden de down_revision."); } },
   { framework: "Flyway (SQL)", get note() { return tr("V<versión>__nombre.sql ordenados por versión; los repetibles R__ al final; los U__ (undo) se ignoran."); } },
   { framework: "golang-migrate (SQL)", get note() { return tr("<n>_nombre.up.sql; los .down.sql se ignoran."); } },
   { framework: "goose / dbmate / sql-migrate (SQL)", get note() { return tr("Solo la sección Up (marcadores -- +goose Up, -- migrate:up, -- +migrate Up)."); } },
@@ -17,7 +18,7 @@ export const SUPPORTED = [
   { get framework() { return tr("Archivo de esquema SQL"); }, get note() { return tr("schema.sql / structure.sql / dump.sql / init.sql como una fuente propia (no se mezcla con las migraciones)."); } },
 ];
 
-export type SqlFormat = "flyway" | "golang-migrate" | "numbered" | "prisma" | "schema-file" | "unrecognized";
+export type SqlFormat = "alembic" | "flyway" | "golang-migrate" | "numbered" | "prisma" | "schema-file" | "unrecognized";
 export interface Classified { format: SqlFormat; chainKey: string; framework: string; order: (string | number)[]; role: "up" | "down" | "repeatable" | "baseline"; label: string; description?: string }
 
 const FLY_V = /^([VB])(\d+(?:[._]\d+)*)__(.*)\.sql$/i;
@@ -73,6 +74,8 @@ export function acceptDbFile(rel: string): FileKind | null {
   if (/\.sql$/i.test(base)) return "sql";
   if (base === "schema.prisma") return "orm";
   if (base === "migration_lock.toml") return "config";
+  if (/(^|\/)(alembic|migrations)\/versions\/[^/]+\.py$/.test(rel) && base !== "__init__.py") return "alembic";
+  if (/^(requirements[\w.-]*\.txt|pyproject\.toml)$/i.test(base)) return "config";
   if (/^(package\.json|pom\.xml|build\.gradle(\.kts)?|application[\w.-]*\.(ya?ml|properties)|(docker-)?compose[\w.-]*\.ya?ml|alembic\.ini)$/i.test(base)) return "config";
   if (detectOther(rel)) return "other";
   return null;
@@ -82,7 +85,6 @@ export function acceptDbFile(rel: string): FileKind | null {
 export function detectOther(rel: string): { framework: string; where: string } | null {
   const dir = posix.dirname(rel);
   const base = posix.basename(rel);
-  if (/(^|\/)alembic\/versions\/[^/]+\.py$/.test(rel)) return { framework: "Alembic", where: posix.dirname(dir) };
   if (/(^|\/)migrations\/\d{4}_[^/]+\.py$/.test(rel)) return { framework: "Django", where: dir };
   if (/(^|\/)database\/migrations\/[^/]+\.php$/.test(rel)) return { framework: "Laravel", where: dir };
   if (/(^|\/)db\/migrate\/\d+_[^/]+\.rb$/.test(rel)) return { framework: "Rails (Active Record)", where: dir };
@@ -106,9 +108,14 @@ export function dialectHits(rel: string, text: string): { dialect: string; line:
     } catch { /* not valid JSON: no evidence */ }
     return out;
   }
+  const python = /^(requirements[\w.-]*\.txt|pyproject\.toml)$/.test(base);
   lines.forEach((l, i) => {
     const t = l.toLowerCase();
-    if (base === "package.json") return;
+    if (python) {
+      if (/\b(psycopg|asyncpg)/.test(t)) add("postgresql", i + 1);
+      else if (/\b(pymysql|mysqlclient|aiomysql)\b/.test(t)) add("mysql", i + 1);
+      return;
+    }
     if (/jdbc:postgresql|org\.postgresql|<artifactid>postgresql<|image:\s*["']?(postgres|postgis)|r2dbc:postgresql/.test(t) || /(runtimeonly|implementation)\W+.*postgresql/.test(t)) add("postgresql", i + 1);
     else if (/jdbc:mysql|mysql-connector|<artifactid>mysql-connector|image:\s*["']?mysql/.test(t)) add("mysql", i + 1);
     else if (/jdbc:mariadb|mariadb-java-client|image:\s*["']?mariadb/.test(t)) add("mariadb", i + 1);

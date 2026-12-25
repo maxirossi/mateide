@@ -51,7 +51,7 @@ export function analyze(root: string, req: DiagramRequest, report: Reporter, can
 
   const warnings = [...inv.warnings];
   const manifest: DiagramSnapshot["manifest"] = [];
-  const texts = new Map<string, { text: string; hash: string; lines: number; kind: "code" | "config" | "sql" | "orm" | "other" }>();
+  const texts = new Map<string, { text: string; hash: string; lines: number; kind: "code" | "config" | "sql" | "orm" | "alembic" | "other" }>();
   let read = 0;
   let readErrors = 0;
   for (const f of inv.files) {

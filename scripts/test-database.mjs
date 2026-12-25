@@ -263,6 +263,82 @@ await t("cancel and repo switch: no crossed results", async () => {
   assert.ok(!events.some((e) => e.jobId === rc.jobId && e.kind === "done"));
 });
 
+const alembic = (rev, down, body, head = "") => `"""m"""\nfrom typing import Sequence, Union\nfrom alembic import op\nimport sqlalchemy as sa\nfrom sqlalchemy.dialects import postgresql\n\nrevision: str = "${rev}"\ndown_revision: Union[str, None] = ${down}\n${head}\ndef upgrade() -> None:\n${body.split("\n").map((l) => "    " + l).join("\n")}\n\ndef downgrade() -> None:\n    op.drop_table("users")\n`;
+
+await t("alembic: revision order, columns, keys, indexes, SQL, loops, guards and batch mode; downgrade is ignored", async () => {
+  const root = mk({
+    "api/requirements.txt": "alembic\npsycopg2-binary==2.9\n",
+    "api/alembic/versions/zz_first.py": alembic("a1", "None", `op.create_table(
+    "users",
+    sa.Column("id", sa.Integer(), primary_key=True),
+    sa.Column("email", sa.String(120), nullable=False, unique=True),
+    sa.Column("legacy", sa.Text),
+    sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
+)
+op.create_table("orders", sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("user_id", sa.Integer, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True),
+    sa.Column("total", sa.Numeric(10, 2), server_default="0"))`),
+    "api/alembic/versions/aa_second.py": alembic("b2", '"a1"', `op.add_column("orders", sa.Column("meta", postgresql.JSONB(), server_default=sa.text("'{}'::jsonb")))
+op.alter_column("orders", "total", new_column_name="amount", nullable=False)
+op.drop_column("users", "legacy")
+op.execute("ALTER TABLE users ADD COLUMN nickname text")
+op.execute(f"UPDATE users SET nickname = {_DEFAULT}")
+for table in ("users", "orders"):
+    op.add_column(table, sa.Column("note", sa.Text))
+    op.create_unique_constraint(f"uq_{table}_note", table, ["note"])
+cols = {c["name"] for c in sa.inspect(op.get_bind()).get_columns("orders")}
+if "status" not in cols:
+    op.add_column("orders", sa.Column("status", sa.String(8), nullable=False))
+with op.batch_alter_table("users") as batch_op:
+    batch_op.create_index("ix_users_nickname", ["nickname"])
+_extra("orders")
+bind = op.get_bind()
+for row in bind.execute(sa.text("SELECT id FROM users")).fetchall():
+    bind.execute(sa.text("UPDATE users SET email = email"))`, `_DEFAULT = "'x'"\n\ndef _extra(name):\n    op.add_column(name, sa.Column("extra", sa.Boolean, nullable=False))\n`),
+  });
+  const s = run(root);
+  const c = chainOf(s);
+  assert.equal(c.framework, "Alembic");
+  assert.equal(c.ordering, "revision-graph");
+  assert.equal(c.dialect.value, "postgresql");
+  assert.deepEqual(c.blockers.map((b) => b.message), []);
+  assert.deepEqual(c.conflicts, []);
+  assert.equal(c.status, "interpreted");
+  assert.ok(!s.detected.some((d) => !d.supported));
+  const users = tbl(c, "users"), orders = tbl(c, "orders");
+  assert.deepEqual(users.columns.map((x) => x.name), ["id", "email", "created_at", "nickname", "note"]);
+  assert.deepEqual(orders.columns.map((x) => x.name), ["id", "user_id", "amount", "meta", "note", "status", "extra"]);
+  assert.equal(col(users, "email").type, "VARCHAR(120)");
+  assert.equal(col(users, "created_at").type, "TIMESTAMPTZ");
+  assert.equal(col(users, "created_at").default.expr, "now()");
+  assert.equal(col(orders, "meta").default.expr, "'{}'::jsonb");
+  assert.equal(col(orders, "amount").nullable, "no");
+  assert.equal(orders.constraints.find((k) => k.kind === "fk").ref.table, "users");
+  assert.ok(orders.indexes.some((i) => i.name === "ix_orders_user_id"));
+  assert.ok(users.indexes.some((i) => i.name === "ix_users_nickname"));
+  assert.ok(users.constraints.some((k) => k.name === "uq_users_note"));
+  assert.equal(col(orders, "meta").createdBy.file, "api/alembic/versions/aa_second.py");
+  assert.ok(c.warnings.some((w) => /1 cambio/.test(w)));
+});
+
+await t("alembic: what cannot be read makes the chain partial and nothing is executed", async () => {
+  const marker = join(tmp, "python-ran");
+  const root = mk({
+    "migrations/versions/1.py": alembic("1", "None", `open(${JSON.stringify(marker)}, "w")\nop.create_table("a", sa.Column("id", sa.Integer, primary_key=True))`),
+    "migrations/versions/2.py": alembic("2", '"1"', `for name in build_names():\n    op.add_column("a", sa.Column(name, sa.Integer))`),
+    "migrations/versions/5_client_credentials.py": alembic("5", '"4"', `rows = OrderedDict()\nop.add_column("b", sa.Column("client_secret", sa.Text))`, "from collections import OrderedDict\n"),
+    "migrations/versions/4.py": alembic("4", '"3"', `op.create_table("b", sa.Column("id", sa.Integer))`),
+  });
+  const c = chainOf(run(root));
+  assert.equal(c.status, "partial");
+  assert.equal(c.baseline, "unknown");
+  assert.equal(c.blockers.length, 1);
+  assert.ok(col(tbl(c, "b"), "client_secret"), "a migration named after credentials is still read");
+  assert.ok(tbl(c, "a").uncertain.length > 0);
+  assert.ok(c.warnings.some((w) => w.includes("3")));
+  assert.ok(!existsSync(marker));
+});
+
 console.log(`\n${n} tests passed`);
 rmSync(tmp, { recursive: true, force: true });
 process.exit(0);

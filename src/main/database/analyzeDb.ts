@@ -6,6 +6,8 @@ import { DEFAULT_DIAGRAM_LIMITS } from "../../shared";
 import { gitInfo, normalizeScope, repoIdOf } from "../diagrams/analyze";
 import { insideRoot, takeInventory } from "../diagrams/inventory";
 import { acceptDbFile, classifySql, cmpOrder, DB_ANALYZER_VERSION, detectOther, dialectHits, SUPPORTED, sqlSyntaxHint, upSection, type Classified } from "./formats";
+import { readAlembic, type AlembicFile } from "./alembic";
+import { orderRevisions } from "./alembicOrder";
 import { readPrisma } from "./prisma";
 import { Reducer } from "./reduce";
 import { parseStatement, splitStatements, tokenize } from "./sqlDdl";
@@ -51,13 +53,28 @@ export function analyzeDb(root: string, req: DbRequest, report: DbReporter, canc
   for (const key of otherDirs.keys()) { const [fw, where] = key.split("|"); detected.push({ framework: fw, supported: false, where: where || ".", note: tr("Detectado por la estructura de carpetas. Sus migraciones no se interpretan en esta versión: el esquema de esa fuente no se reconstruye.") }); }
 
   // ---- group SQL by chain ----
-  interface Item { f: Loaded; c: Classified }
+  interface Item { f: Loaded; c: Classified; py?: AlembicFile }
   const groups = new Map<string, Item[]>();
   let unrecognized = 0;
   for (const f of sqlFiles) {
     const c = classifySql(f.rel, f.text);
     if (c.format === "unrecognized") { unrecognized += 1; continue; }
     (groups.get(c.chainKey) ?? groups.set(c.chainKey, []).get(c.chainKey)!).push({ f, c });
+  }
+  // Alembic: one chain per versions folder, ordered by the down_revision graph (file names do not define the order).
+  const revisionNotes = new Map<string, { warnings: string[]; conflicts: string[]; baselineUnknown: boolean }>();
+  const revisionDirs = new Map<string, { f: Loaded; py: AlembicFile }[]>();
+  for (const f of loaded.filter((x) => x.kind === "alembic")) {
+    const py = readAlembic(f.text);
+    if (!py) continue;
+    const dir = posix.dirname(posix.dirname(f.rel));
+    (revisionDirs.get(dir) ?? revisionDirs.set(dir, []).get(dir)!).push({ f, py });
+  }
+  for (const [dir, list] of revisionDirs) {
+    const key = `alembic:${dir}`;
+    const { ordered, ...notes } = orderRevisions(list);
+    revisionNotes.set(key, notes);
+    groups.set(key, ordered.map(({ f, py }, i) => ({ f, py, c: { format: "alembic", chainKey: key, framework: "Alembic", order: [i], role: "up", label: py.revision } })));
   }
   if (unrecognized) warnings.push(tr("{unrecognized} archivo(s) .sql con un formato que no corresponde a migraciones ni a un esquema reconocible (consultas, seeds, scripts) no se interpretaron.", { unrecognized }));
 
@@ -85,7 +102,7 @@ export function analyzeDb(root: string, req: DbRequest, report: DbReporter, canc
     const lock = configs.find((c) => posix.basename(c.rel) === "migration_lock.toml" && (dir === posix.dirname(c.rel) || dir.startsWith(posix.dirname(c.rel))));
     if (lock) { const m = /provider\s*=\s*"([^"]+)"/.exec(lock.text); if (m) { const d = m[1] === "postgres" ? "postgresql" : m[1]; (dialectEv.get(d) ?? dialectEv.set(d, []).get(d)!).push({ file: lock.rel, startLine: 1, endLine: 1, fileHash: lock.hash, step: "migration_lock.toml" }); } }
     const syntax = new Set<string>();
-    for (const it of items) for (const d of sqlSyntaxHint(it.f.text)) syntax.add(d);
+    for (const it of items) for (const d of it.py ? it.py.dialects : sqlSyntaxHint(it.f.text)) syntax.add(d);
     let dialect = "unknown"; let dnote: string | undefined; let devidence: DbRef[] = [];
     const cfgD = [...dialectEv.keys()];
     if (cfgD.length === 1) { dialect = cfgD[0]; devidence = dialectEv.get(dialect)!.slice(0, 3); if (syntax.size && !syntax.has(dialect)) dnote = tr("La sintaxis de las migraciones sugiere {v}, pero la configuración indica {dialect}.", { v: [...syntax].join("/"), dialect }); }
@@ -101,7 +118,7 @@ export function analyzeDb(root: string, req: DbRequest, report: DbReporter, canc
       return rank(a.c.role) - rank(b.c.role) || cmpOrder(a.c.order, b.c.order) || (a.f.rel < b.f.rel ? -1 : 1);
     });
     for (const d of items.filter((i) => i.c.role === "down")) files.push({ rel: d.f.rel, hash: d.f.hash, step: d.c.label, status: "down-only", note: tr("Dirección de retroceso: no forma parte del esquema hacia adelante.") });
-    let ordering: DbChain["ordering"] = first.format === "prisma" ? "timestamp" : first.format === "schema-file" ? "single-file" : first.order[0] !== undefined && String(first.order[0]).length >= 12 ? "timestamp" : "numeric";
+    let ordering: DbChain["ordering"] = first.format === "alembic" ? "revision-graph" : first.format === "prisma" ? "timestamp" : first.format === "schema-file" ? "single-file" : first.order[0] !== undefined && String(first.order[0]).length >= 12 ? "timestamp" : "numeric";
     // duplicates: the order between two files with the same version is not defined by the framework
     const seenV = new Map<string, Item>();
     let stopAt = -1;
@@ -124,13 +141,11 @@ export function analyzeDb(root: string, req: DbRequest, report: DbReporter, canc
         blockedRef ??= { file: f.rel, startLine: 1, endLine: 1, fileHash: f.hash, step: stepLabel };
         return;
       }
-      const { text } = upSection(f.text);
       const before = { blockers: red.blockers.length, data: red.data, tbls: [...red.tables.values()].filter((t) => t.uncertain.length).length };
-      const stmts = splitStatements(tokenize(text));
+      const steps = it.py ? it.py.steps : splitStatements(tokenize(upSection(f.text).text)).map((s) => ({ startLine: s.startLine, endLine: s.endLine, ops: parseStatement(s) }));
       let ddl = 0;
-      for (const s of stmts) {
-        const ref: DbRef = { file: f.rel, startLine: s.startLine, endLine: s.endLine, fileHash: f.hash, step: stepLabel };
-        const ops = parseStatement(s);
+      for (const { startLine, endLine, ops } of steps) {
+        const ref: DbRef = { file: f.rel, startLine, endLine, fileHash: f.hash, step: stepLabel };
         ddl += ops.filter((o) => !["data", "ignored", "object"].includes(o.op)).length;
         red.apply(ops, ref);
       }
@@ -140,6 +155,14 @@ export function analyzeDb(root: string, req: DbRequest, report: DbReporter, canc
       if (status === "interpreted") interpreted++;
     });
     const tables = red.finalize();
+    const revisions = revisionNotes.get(key);
+    if (revisions) {
+      cw.push(...revisions.warnings);
+      red.conflicts.push(...revisions.conflicts);
+      red.baselineUnknown ||= revisions.baselineUnknown;
+      const guarded = items.reduce((n, i) => n + (i.py?.guarded ?? 0), 0);
+      if (guarded) cw.push(tr("{n} cambio(s) condicionales del tipo «solo si no existe» se tomaron como aplicados.", { n: guarded }));
+    }
     for (const t of tables) if (red.unknownReach === null && blockedRef) t.uncertain.push(tr("El orden de migraciones es ambiguo desde {file}.", { file: (blockedRef as DbRef).file }));
     const anyUncertain = tables.some((t) => t.uncertain.length > 0);
     const status: DbChain["status"] = interpreted === 0 && tables.length === 0 ? "unsupported" : (red.unknownReach || red.baselineUnknown || anyUncertain || red.conflicts.length || conflicts.length || stopAt >= 0 || red.blockers.length) ? "partial" : "interpreted";

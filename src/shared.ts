@@ -486,7 +486,7 @@ export interface DbChain {
   source: "migrations" | "schema-file" | "orm";
   framework: string;
   dialect: { value: string; evidence: DbRef[]; note?: string };
-  ordering: "numeric" | "timestamp" | "single-file" | "declarative" | "undefined";
+  ordering: "numeric" | "timestamp" | "revision-graph" | "single-file" | "declarative" | "undefined";
   status: DbChainStatus;
   baseline: "known" | "unknown";
   files: DbChainFile[];

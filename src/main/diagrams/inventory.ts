@@ -18,7 +18,7 @@ const CODE_EXT = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", 
 const UNSUPPORTED_EXT = new Set([".py", ".go", ".java", ".kt", ".php", ".rb", ".rs", ".cs", ".swift", ".c", ".cc", ".cpp", ".h", ".hpp", ".scala", ".ex", ".exs", ".tf", ".vue", ".svelte"]);
 const CONFIG_NAME = /(^|\/)(package\.json|Dockerfile(\.[\w.-]+)?|[\w.-]*\.dockerfile|(docker-)?compose(\.[\w-]+)?\.ya?ml|tsconfig(\.[\w-]+)?\.json)$/i;
 
-export type FileKind = "code" | "config" | "sql" | "orm" | "other";
+export type FileKind = "code" | "config" | "sql" | "orm" | "alembic" | "other";
 export interface FileEntry { rel: string; abs: string; size: number; mtimeMs: number; kind: FileKind }
 export interface Inventory {
   files: FileEntry[];
@@ -129,7 +129,8 @@ export function takeInventory(root: string, scope: string[], limits: DiagramLimi
       inv.skipped += 1;
       continue;
     }
-    if (SECRET_NAME.test(rel)) {
+    // An Alembic migration named after what it stores (…_credentials.py) is schema code, not a credential file.
+    if (SECRET_NAME.test(rel) && accept?.(norm(rel)) !== "alembic") {
       secrets += 1;
       inv.skipped += 1;
       continue;

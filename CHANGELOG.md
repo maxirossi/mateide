@@ -2,6 +2,10 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- Database: the schema is now rebuilt from Alembic migrations too, without running any Python.
+
 ## [0.1.0-alpha.2]
 
 - MateIDE updates itself: it tells you when there is a new version and installs it if you accept (AppImage, .deb, Windows). On macOS it opens the download page.
