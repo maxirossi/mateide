@@ -1254,3 +1254,39 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 /* The wider monospace of the dark skin must wrap the repo buttons instead of scrolling the menu sideways. */
 .repo-actions { flex-wrap: wrap; }
 nav { overflow-x: hidden; }
+
+/* Autonomous Mode */
+.auto-page .card { overflow: visible; }
+.auto-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.auto-field { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.auto-field textarea { font: inherit; color: inherit; background: var(--input); border: 1px solid var(--input-line); border-radius: 2px; padding: 6px 8px; resize: vertical; }
+.auto-wrap { overflow-wrap: anywhere; }
+.auto-ok { color: var(--ok); }
+.auto-bad { color: var(--err); }
+.auto-start { border-color: var(--accent); font-weight: 600; }
+.auto-start:disabled { opacity: .5; cursor: default; }
+.auto-table { width: 100%; border-collapse: collapse; }
+.auto-table td { border-top: 1px solid var(--line); padding: 6px 8px; vertical-align: top; }
+.auto-timeline { list-style: none; margin: 8px 0 0; padding: 0; max-height: 360px; overflow: auto; font-size: 12px; }
+.auto-timeline li { padding: 2px 0; }
+.auto-history { display: flex; gap: 10px; width: 100%; text-align: left; margin-top: 4px; white-space: nowrap; overflow: hidden; }
+.auto-history.active { background: var(--sel); }
+
+/* New project wizard and MateIDE agents */
+.wiz-steps { display: flex; flex-wrap: wrap; gap: 14px; list-style: none; padding: 0; margin: 4px 0 14px; font-size: 12px; color: var(--muted); }
+.wiz-steps .active { color: var(--accent); font-weight: 600; }
+.wiz-steps .done { color: var(--text); }
+.wiz-form { display: flex; flex-direction: column; gap: 10px; }
+.wiz-form > label:not(.wiz-check) { display: flex; flex-direction: column; gap: 4px; }
+.wiz-form input:not([type="checkbox"]), .wiz-form textarea { font: inherit; color: inherit; background: var(--input); border: 1px solid var(--input-line); border-radius: 2px; padding: 5px 8px; }
+.wiz-form p { margin: 0; }
+.wiz-check, .wiz-agent { display: flex; align-items: flex-start; gap: 8px; }
+.wiz-grow { flex: 1; min-width: 0; }
+.wiz-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.wiz-card { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 10px 12px; }
+.wiz-card.active { border-color: var(--accent); background: var(--sel); }
+.wiz-agents { max-height: 46vh; overflow: auto; }
+.wiz-agent { padding: 8px 0; border-top: 1px solid var(--line); }
+.wiz-block { display: block; }
+.wiz-files { margin: 0; padding: 8px 10px; max-height: 40vh; overflow: auto; border: 1px solid var(--line); border-radius: 3px; white-space: pre-wrap; }
+.mate-agents { margin-top: 24px; }

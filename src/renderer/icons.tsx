@@ -1,4 +1,4 @@
-import { Scale, LayoutDashboard, FolderGit2, Coins, History, Bell, BellOff, ChevronRight, Eye, EyeOff, Lock, Activity, Database, Network, Brain, HeartPulse, Library, Sparkles, Workflow, Copy, GripVertical, LayoutGrid, List, Pencil, Search, StickyNote, Bot, Check, ChevronDown, Columns2, PanelBottom, PanelRight, Ellipsis, FolderOpen, FolderTree, GitBranch, GitPullRequest, Maximize2, Minimize2, Monitor, Moon, Plus, RefreshCw, SquareTerminal, Sun, Trash2, X, type LucideIcon } from "lucide-react";
+import { Cpu, Scale, LayoutDashboard, FolderGit2, Coins, History, Bell, BellOff, ChevronRight, Eye, EyeOff, Lock, Activity, Database, Network, Brain, HeartPulse, Library, Sparkles, Workflow, Copy, GripVertical, LayoutGrid, List, Pencil, Search, StickyNote, Bot, Check, ChevronDown, Columns2, PanelBottom, PanelRight, Ellipsis, FolderOpen, FolderTree, GitBranch, GitPullRequest, Maximize2, Minimize2, Monitor, Moon, Plus, RefreshCw, SquareTerminal, Sun, Trash2, X, type LucideIcon } from "lucide-react";
 
 // Single place for the app's icons: one family (lucide, bundled, works offline), one stroke weight, and shared defaults.
 // Only the icons listed here are imported, so the bundle keeps just these.
@@ -31,6 +31,7 @@ export const NAV_ICONS = {
   workspaces: FolderGit2,
   usage: Coins,
   prompts: History,
+  autonomous: Cpu,
 } satisfies Record<string, LucideIcon>;
 
 export { ChevronRight, Bell, BellOff, Eye, EyeOff, Lock, Copy, GripVertical, GitPullRequest, LayoutGrid, List, Pencil, Search, Bot, Check, ChevronDown, Columns2, PanelBottom, PanelRight, Ellipsis, FolderOpen, GitBranch, Maximize2, Minimize2, Monitor, Moon, Plus, RefreshCw, SquareTerminal, Sun, Trash2, X };

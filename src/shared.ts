@@ -1,3 +1,5 @@
+import type { NewProjectRequest, Preview } from "./project/initializer.ts";
+import type { AiResult, AiStatus, PermissionChoice, PermissionRecord, RunDetail, RunEvent, RunInfo, StartRunRequest } from "./autonomous/types.ts";
 // Types shared by the main process, the preload and the renderer.
 
 /** A repo opened in the window. `ref` is a full branch refname when viewing a branch without checkout, null for the working tree. */
@@ -535,7 +537,32 @@ export type DbAskResult = { ok: true; plan: string; query: string; table?: strin
 /** The account Claude Code is signed in with, as `claude auth status` reports it. */
 export interface ClaudeAccount { loggedIn: boolean; email: string | null; org: string | null; plan: string | null; method: string | null }
 
+export interface ProjectInfo { template: string; agents: string[]; model: string | null; numCtx: number }
+
 export interface MateApi {
+  projectPickParent(): Promise<string | null>;
+  projectModels(): Promise<string[]>;
+  projectPreview(req: NewProjectRequest): Promise<Preview>;
+  projectCreate(req: NewProjectRequest, enableAutonomous: boolean): Promise<{ ok: true; destination: string; files: string[] } | { ok: false; error: string }>;
+  projectInfo(root: string): Promise<ProjectInfo | null>;
+  projectSetAgents(root: string, ids: string[]): Promise<boolean>;
+  projectCopyAgent(root: string, id: string, target: "mateide" | "claude"): Promise<{ ok: true; path: string } | { ok: false; error: string }>;
+  /** Autonomous Mode (experimental). Every other ai* call is refused while it is disabled. */
+  aiEnabled(): Promise<boolean>;
+  aiStatus(): Promise<AiStatus>;
+  aiPickWorkspace(): Promise<string | null>;
+  aiStart(req: StartRunRequest): Promise<AiResult<{ runId: string }>>;
+  aiPause(runId: string): Promise<boolean>;
+  aiResume(runId: string): Promise<AiResult>;
+  aiCancel(runId: string): Promise<boolean>;
+  aiDecide(requestId: string, choice: PermissionChoice): Promise<boolean>;
+  aiDetail(runId: string): Promise<RunDetail | null>;
+  aiRuns(): Promise<RunInfo[]>;
+  aiActive(): Promise<string | null>;
+  aiPermissions(): Promise<PermissionRecord[]>;
+  aiRevoke(id: string): Promise<boolean>;
+  aiOpen(runId: string): Promise<boolean>;
+  onAiEvent(cb: (e: RunEvent) => void): () => void;
   initialLang: "es" | "en";
   version: string;
   /** process.platform of the main process. */

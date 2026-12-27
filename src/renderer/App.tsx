@@ -6,7 +6,7 @@ import { FilePane, loadPaneWidth } from "./FilePane";
 import { FilesView } from "./Files";
 import { GitView } from "./Git";
 import { GithubView, attentionCount } from "./Github";
-import { FolderOpen, Icon, ICON_SIZE, NAV_ICONS, RefreshCw, SquareTerminal, type LucideIcon } from "./icons";
+import { Plus, FolderOpen, Icon, ICON_SIZE, NAV_ICONS, RefreshCw, SquareTerminal, type LucideIcon } from "./icons";
 import { setNoteSection } from "./noteContext";
 import { LiveTasksView, runningCount } from "./LiveTasks";
 import { sessionsNeedingAttention } from "./attentionView";
@@ -25,6 +25,8 @@ import { registerTerminalOpener } from "./workspaceActions";
 import type { NavTarget } from "../notify/types";
 import { AssistantView } from "./Assistant";
 import { DiagramsView } from "./Diagrams";
+import { AutonomousView } from "./Autonomous";
+import { newProject, NewProjectWizard, OPEN_NEW_PROJECT_EVENT } from "./NewProject";
 import { DatabaseView } from "./Database";
 import { CatalogView } from "./Catalog";
 import { FlowsView } from "./Flows";
@@ -45,7 +47,7 @@ import { LangButton } from "./LangButton";
 import { ThemeButton } from "./ThemeButton";
 import { ToastHost, pushToast } from "./Toasts";
 
-type Section = "files" | "git" | "github" | "notes" | "agents" | "live" | "flows" | "assistant" | "diagrams" | "database" | "memory" | "catalog" | "health" | "mission" | "decisions" | "workspaces" | "usage" | "prompts";
+type Section = "files" | "git" | "github" | "notes" | "agents" | "live" | "flows" | "assistant" | "diagrams" | "database" | "memory" | "catalog" | "health" | "mission" | "decisions" | "workspaces" | "usage" | "prompts" | "autonomous";
 
 const NAV: { id: Section; label: string; icon: LucideIcon }[] = [
   { id: "mission", label: "Mission Control", icon: NAV_ICONS.mission },
@@ -108,6 +110,15 @@ export function App() {
   const [snapshot, setSnapshot] = useState<RepoSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [section, setSection] = useState<Section>("files");
+  /** Autonomous Mode is experimental: its menu entry only exists when the feature is turned on. */
+  const [autonomous, setAutonomous] = useState(false);
+  useEffect(() => void window.mate.aiEnabled().then(setAutonomous), []);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  useEffect(() => {
+    const show = () => setWizardOpen(true);
+    window.addEventListener(OPEN_NEW_PROJECT_EVENT, show);
+    return () => window.removeEventListener(OPEN_NEW_PROJECT_EVENT, show);
+  }, []);
   useLang();
   const [aboutOpen, setAboutOpen] = useState(false);
   /** Bumped when the user accepts the "install MateIDE agents" offer; the Agentes screen then asks for confirmation. */
@@ -364,6 +375,7 @@ export function App() {
   const menuHandlers = useRef<Record<string, () => void>>({});
   menuHandlers.current = {
     "repo:open": pickRepo,
+    "project:new": newProject,
     "terminal:new": () => openInTerminal(),
     "terminal:dock": () => {
       setTermOpen(true);
@@ -453,6 +465,20 @@ export function App() {
     <ContinueContext.Provider value={continueApi}>
     <StatusProvider value={setViewInfo}>
     <div className="app">
+    {wizardOpen && (
+      <NewProjectWizard
+        onClose={() => setWizardOpen(false)}
+        onCreated={(path, openIt) => {
+          setWizardOpen(false);
+          void window.mate.aiEnabled().then(setAutonomous);
+          if (openIt) {
+            setSync(null);
+            open(path, null);
+            setSection("files");
+          } else pushToast({ title: t("Proyecto creado"), body: path, tone: "info", actions: [] });
+        }}
+      />
+    )}
     <div className="layout" style={pane.tabs.length > 0 ? { gridTemplateColumns: `220px minmax(0, 1fr) ${paneW}px` } : undefined}>
       <nav>
         <div className="side-title">MateIDE</div>
@@ -461,6 +487,10 @@ export function App() {
             <button onClick={pickRepo}>
               <Icon icon={FolderOpen} size={ICON_SIZE.action} />
               {t("Abrir repo…")}
+            </button>
+            <button onClick={newProject}>
+              <Icon icon={Plus} size={ICON_SIZE.action} />
+              {t("Nuevo proyecto")}
             </button>
             {snapshot && (
               <button onClick={() => open(snapshot.root, branch)}>
@@ -484,9 +514,9 @@ export function App() {
           {error && <p className="error">{error}</p>}
         </div>
         <ul className="menu">
-          {NAV.map((n) => (
+          {[...NAV, ...(autonomous ? [{ id: "autonomous" as const, label: "Autonomous Mode", icon: NAV_ICONS.autonomous }] : [])].map((n) => (
             <li key={n.id}>
-              <button className={n.id === section ? "active" : ""} onClick={() => setSection(n.id)} title={t(n.label)}>
+              <button data-section={n.id} className={n.id === section ? "active" : ""} onClick={() => setSection(n.id)} title={t(n.label)}>
                 <span className="nav-icon"><Icon icon={n.icon} /></span>
                 <span className="nav-label">{t(n.label)}</span>
                 {n.id === "live" && agentRuns > 0 && <span className="soon nav-count" title={t("Agentes corriendo en paralelo")}>{agentRuns}</span>}
@@ -514,7 +544,15 @@ export function App() {
       </nav>
       <div className={`content ${termDock === "right" ? "dock-right" : ""}`}>
         <div className="content-main" style={{ display: termMax && termOpen && termDock === "right" ? "none" : undefined }}>
-        {!snapshot && <p className="muted pad-page">{t("Abrí un repo para empezar.")}</p>}
+        {!snapshot && section !== "autonomous" && (
+          <div className="pad-page">
+            <p className="muted">{t("Abrí un repo para empezar.")}</p>
+            <div className="auto-row">
+              <button onClick={pickRepo}>{t("Abrir repo…")}</button>
+              <button className="auto-start" onClick={newProject}>{t("Nuevo proyecto")}</button>
+            </div>
+          </div>
+        )}
         {snapshot && branch && (
           <div className="branch-banner">
             <span>{rich(t("Viendo el branch {branch}, leído de git sin hacer checkout (solo lectura)."), { branch: <strong className="mono">{branch.name}</strong> })}</span>
@@ -540,6 +578,7 @@ export function App() {
         )}
         {snapshot && sync && <SyncNote sync={sync} onDismiss={() => setSync(null)} />}
         <div className="sections" style={{ display: termMax && termOpen ? "none" : undefined }}>
+          {autonomous && section === "autonomous" && <AutonomousView projectRoot={snapshot?.root ?? null} />}
           {snapshot && section === "files" && <FilesView key={viewKey} root={snapshot.root} branch={ref} />}
           {snapshot && section === "git" && <GitView key={viewKey} root={snapshot.root} status={status} onPick={setPending} onSync={() => switchTo(snapshot.root, branch)} />}
           {section === "github" && <GithubView state={gh} onRefresh={() => window.mate.githubRefresh().then(setGh)} onTerminal={openInTerminal} />}
@@ -585,7 +624,7 @@ export function App() {
         status={status}
         branch={branch}
         sync={sync}
-        sectionLabel={t(NAV.find((n) => n.id === section)?.label ?? "")}
+        sectionLabel={section === "autonomous" ? "Autonomous Mode" : t(NAV.find((n) => n.id === section)?.label ?? "")}
         viewInfo={viewInfo}
         onBranch={() => setPickerOpen(true)}
         onSync={() => switchTo(snapshot.root, branch)}

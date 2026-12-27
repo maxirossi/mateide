@@ -25,7 +25,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "npm run test:notes && npm run test:diagrams && npm run test:database && npm run test:observe && npm run test:attention && npm run test:mission && npm run test:notifications && npm run test:decisions && npm run test:prompts && npm run test:workspaces && npm run test:zoom && npm run test:env && npm run test:release && npm run test:open && npm run test:update",
+    "test": "npm run test:notes && npm run test:diagrams && npm run test:database && npm run test:observe && npm run test:attention && npm run test:mission && npm run test:notifications && npm run test:decisions && npm run test:prompts && npm run test:workspaces && npm run test:zoom && npm run test:env && npm run test:release && npm run test:open && npm run test:update && npm run test:autonomous && npm run test:projects",
     "pack": "npm run build && electron-builder --dir --publish never",
     "dist": "npm run build && electron-builder --publish never",
     "dist:linux": "npm run build && electron-builder --linux --x64 --publish never",
@@ -53,6 +53,13 @@
     "test:release": "node scripts/test-release.mjs",
     "test:open": "node scripts/test-open.mjs",
     "test:update": "node scripts/test-update.mjs",
+    "test:autonomous": "node scripts/test-autonomous.mjs",
+    "test:projects": "node scripts/test-projects.mjs",
+    "screenshots": "npm run build && node scripts/screenshots.mjs",
+    "screenshots:autonomous": "npm run build && node scripts/e2e-acceptance.mjs",
+    "screenshots:all": "npm run build && node scripts/screenshots.mjs && node scripts/e2e-acceptance.mjs",
+    "e2e:autonomous": "node scripts/e2e-autonomous.mjs",
+    "dev:autonomous": "MATEIDE_AUTONOMOUS=1 electron-vite dev",
     "release:prepare": "node scripts/release.mjs prepare"
   },
   "dependencies": {

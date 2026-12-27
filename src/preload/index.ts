@@ -5,6 +5,32 @@ import type { MateApi, TermEvent } from "../shared";
 const boot = ipcRenderer.sendSync("app:boot") as { lang: MateApi["initialLang"]; version: string };
 
 const api: MateApi = {
+  projectPickParent: () => ipcRenderer.invoke("project:pick-parent"),
+  projectModels: () => ipcRenderer.invoke("project:models"),
+  projectPreview: (req) => ipcRenderer.invoke("project:preview", req),
+  projectCreate: (req, enableAutonomous) => ipcRenderer.invoke("project:create", req, enableAutonomous),
+  projectInfo: (root) => ipcRenderer.invoke("project:info", root),
+  projectSetAgents: (root, ids) => ipcRenderer.invoke("project:set-agents", root, ids),
+  projectCopyAgent: (root, id, target) => ipcRenderer.invoke("project:copy-agent", root, id, target),
+  aiEnabled: () => ipcRenderer.invoke("ai:enabled"),
+  aiStatus: () => ipcRenderer.invoke("ai:status"),
+  aiPickWorkspace: () => ipcRenderer.invoke("ai:pick-workspace"),
+  aiStart: (req) => ipcRenderer.invoke("ai:start", req),
+  aiPause: (runId) => ipcRenderer.invoke("ai:pause", runId),
+  aiResume: (runId) => ipcRenderer.invoke("ai:resume", runId),
+  aiCancel: (runId) => ipcRenderer.invoke("ai:cancel", runId),
+  aiDecide: (requestId, choice) => ipcRenderer.invoke("ai:decide", requestId, choice),
+  aiDetail: (runId) => ipcRenderer.invoke("ai:detail", runId),
+  aiRuns: () => ipcRenderer.invoke("ai:runs"),
+  aiActive: () => ipcRenderer.invoke("ai:active"),
+  aiPermissions: () => ipcRenderer.invoke("ai:permissions"),
+  aiRevoke: (id) => ipcRenderer.invoke("ai:revoke", id),
+  aiOpen: (runId) => ipcRenderer.invoke("ai:open", runId),
+  onAiEvent: (cb) => {
+    const h = (_e: unknown, ev: Parameters<typeof cb>[0]) => cb(ev);
+    ipcRenderer.on("ai:event", h);
+    return () => ipcRenderer.removeListener("ai:event", h);
+  },
   initialLang: boot.lang,
   version: boot.version,
   platform: process.platform,

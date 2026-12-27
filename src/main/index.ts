@@ -35,6 +35,8 @@ import { usageReport } from "./usage";
 import { adoptWorkspace, archiveWorkspace, createWorkspace, diagnoseWorkspace, knownWorkspace, listWorkspaces, otherWorktrees, previewCreate, repairWorkspace, workspaceChanges } from "./workspaces";
 import { nextZoom, savedZoom, zoomAction } from "./zoom";
 import { checkForUpdates, startUpdates } from "./updater";
+import { registerAutonomous, shutdownAutonomous } from "./autonomous";
+import { registerProjects } from "./projects";
 import { createTerminal, foreground, killAll, killOwned, killTerminal, npmScripts, resizeTerminal, writeTerminal } from "./terminal";
 
 // MATEIDE_USER_DATA points the app at a separate data folder (tests, screenshots) so real notes and settings are never touched.
@@ -44,7 +46,7 @@ if (process.platform === "win32") app.setAppUserModelId("com.matelabs.mateide");
 
 const settingsPath = () => join(app.getPath("userData"), "settings.json");
 
-type Settings = { lastRepo?: string; agentsOfferDismissed?: string[]; zoom?: number; lang?: Lang; checkUpdates?: boolean };
+type Settings = { lastRepo?: string; agentsOfferDismissed?: string[]; zoom?: number; lang?: Lang; checkUpdates?: boolean; ai?: { autonomousMode?: { enabled?: boolean } } };
 
 function readSettings(): Settings {
   try {
@@ -55,6 +57,8 @@ function readSettings(): Settings {
 }
 
 const autoUpdates = () => readSettings().checkUpdates !== false;
+/** Experimental, off by default: settings.json `ai.autonomousMode.enabled`, or MATEIDE_AUTONOMOUS=1 while developing. */
+const autonomousEnabled = () => process.env.MATEIDE_AUTONOMOUS === "1" || readSettings().ai?.autonomousMode?.enabled === true;
 const readLastRepo = () => readSettings().lastRepo ?? null;
 
 /** Repo each window has open, so a reloaded window gets its own back and a new window does not start on the other one's. */
@@ -220,6 +224,8 @@ app.whenReady().then(async () => {
   if (!sandboxAccepted()) return app.quit();
   ipcMain.on("app:boot", (e) => (e.returnValue = { lang: toLang(readSettings().lang), version: app.getVersion() }));
   ipcMain.handle("lang:set", (_e, value) => changeLang(toLang(value)));
+  registerAutonomous({ enabled: autonomousEnabled, openFolder: (dir) => openFolder(dir) });
+  registerProjects({ enableAutonomous: () => writeSettings({ ai: { autonomousMode: { enabled: true } } }) });
   installMenu();
   if (process.platform === "darwin") app.dock?.setIcon(ICON);
   openDb(join(app.getPath("userData"), "mateide.sqlite"));
@@ -479,6 +485,7 @@ app.on("will-quit", () => {
   stopGithubWatcher();
   killAll();
   stopAssistant();
+  shutdownAutonomous();
   cancelAll();
   cancelAllDb();
   closeDb();

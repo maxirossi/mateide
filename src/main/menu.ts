@@ -6,6 +6,7 @@ import { getLang, t } from "../i18n/index.ts";
 
 export type MenuAction =
   | "repo:open"
+  | "project:new"
   | "window:new"
   | "terminal:new"
   | "terminal:split"
@@ -43,7 +44,7 @@ export function buildMenuTemplate(send: (action: MenuAction) => void, platform: 
     ...(platform === "darwin" ? [{ role: "appMenu" } as MenuItemConstructorOptions] : []),
     {
       label: t("Archivo"),
-      submenu: [{ label: t("Abrir repositorio…"), accelerator: "CommandOrControl+O", click: go("repo:open") }, { label: t("Nueva ventana"), accelerator: "CommandOrControl+Shift+N", click: go("window:new") }, { type: "separator" }, { role: "quit", label: t("Salir") }],
+      submenu: [{ label: t("Nuevo proyecto…"), accelerator: "CommandOrControl+Alt+N", click: go("project:new") }, { label: t("Abrir repositorio…"), accelerator: "CommandOrControl+O", click: go("repo:open") }, { label: t("Nueva ventana"), accelerator: "CommandOrControl+Shift+N", click: go("window:new") }, { type: "separator" }, { role: "quit", label: t("Salir") }],
     },
     {
       label: t("Editar"),

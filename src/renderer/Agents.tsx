@@ -1,3 +1,4 @@
+import { MateAgents } from "./MateAgents";
 import { useCallback, useEffect, useState } from "react";
 import type { AgentDef, BundledAgent, InstallAgentsResult } from "../shared";
 import { ConfirmDialog } from "./Dialog";
@@ -111,6 +112,8 @@ export function AgentsView({ root, branch, onTerminal, onOpenFile, installReques
           {a.description && <p>{a.description}</p>}
         </section>
       ))}
+
+      {branch === null && <MateAgents root={root} claudeAgents={list ?? []} />}
 
       {confirmInstall && bundled && (
         <ConfirmDialog title={t("Instalar agentes MateIDE")} confirmLabel={t("Instalar")} busy={busy} onConfirm={() => void install(false)} onCancel={() => setConfirmInstall(false)}>
