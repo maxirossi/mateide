@@ -3,7 +3,7 @@
 import { graphError } from "./machine.ts";
 
 export interface Schema {
-  type: "object" | "array" | "string" | "integer";
+  type: "object" | "array" | "string" | "integer" | "boolean";
   properties?: Record<string, Schema>;
   required?: string[];
   items?: Schema;
@@ -22,6 +22,7 @@ export function check(value: unknown, s: Schema, at = "$"): string | null {
     if (s.maxLength && value.length > s.maxLength) return `${at} is too long`;
     return null;
   }
+  if (s.type === "boolean") return typeof value === "boolean" ? null : `${at} must be true or false`;
   if (s.type === "integer") return Number.isInteger(value) ? null : `${at} must be an integer`;
   if (s.type === "array") {
     if (!Array.isArray(value)) return `${at} must be an array`;
@@ -157,12 +158,20 @@ export function parseQaTests(text: string, criteria: number): Parsed<QaTests> {
   return { ok: true, value: { tests: Array.from({ length: criteria }, (_, i) => ({ criterion: i + 1, ...parsed.value[`c${i + 1}`] })) } };
 }
 
-export interface QaReview { findings: { description: string; expected: string; actual: string }[]; recommendedFix: string }
-export const qaReviewSchema: Schema = {
+export interface CliExpectation { expected: string; stdin: string }
+export const cliSchema: Schema = { type: "object", required: ["expected", "stdin"], properties: { expected: str(120, 0), stdin: str(400, 0) } };
+
+export interface Review {
+  approved: boolean;
+  requirements: { id: string; status: string; reason: string; evidence: string }[];
+  correctiveTasks: { requirementId: string; description: string }[];
+}
+export const reviewSchema: Schema = {
   type: "object",
-  required: ["findings", "recommendedFix"],
+  required: ["approved", "requirements", "correctiveTasks"],
   properties: {
-    findings: { type: "array", maxItems: 4, items: { type: "object", required: ["description", "expected", "actual"], properties: { description: str(300, 0), expected: str(200, 0), actual: str(200, 0) } } },
-    recommendedFix: str(500, 0),
+    approved: { type: "boolean" },
+    requirements: { type: "array", maxItems: 16, items: { type: "object", required: ["id", "status", "reason", "evidence"], properties: { id: str(20), status: { type: "string", enum: ["passed", "failed"] }, reason: str(300, 0), evidence: str(300, 0) } } },
+    correctiveTasks: { type: "array", maxItems: 4, items: { type: "object", required: ["requirementId", "description"], properties: { requirementId: str(20), description: str(400) } } },
   },
 };

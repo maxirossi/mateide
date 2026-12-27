@@ -5,13 +5,16 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join } from "node:path";
 import { catalogAgent } from "../project/catalog.ts";
 import type { ProjectRecord } from "../project/registry.ts";
-import { AGENTS, agentByRole, DEVELOPER_FILE_PROMPT } from "./agents.ts";
+import { AGENTS, agentByRole, DEVELOPER_PROMPTS } from "./agents.ts";
+import { template as findTemplate, TEMPLATES } from "../project/templates.ts";
+import { buildContract, coverageGaps, gracefulOnly, testable, type Requirement, type RequirementContract, type RequirementStatus } from "./contract.ts";
 import { buildMessages, ContextOverflowError, estimateTokens, type ContextParts } from "./context.ts";
+import { ANALYSIS_SCRIPT, documentedCommands, entryPoint, executionProblem, finding, fingerprint, type FileAnalysis, type Finding } from "./gates.ts";
 import { ProviderError, type ChatResult, type InferenceProvider } from "./ollama.ts";
 import { graphError } from "./machine.ts";
 import { PermissionManager } from "./permissions.ts";
 import type { Sandbox } from "./sandbox.ts";
-import { developerFormat, developerSchema, parseJson, parsePlan, planSchema, parseQaTests, qaReviewSchema, qaTestsFormat, type DeveloperReply, type Parsed, type Plan, type PlanTask, type QaReview, type QaTests, type Schema } from "./schema.ts";
+import { developerFormat, developerSchema, parseJson, parsePlan, planSchema, parseQaTests, qaTestsFormat, cliSchema, reviewSchema, type CliExpectation, type DeveloperReply, type Parsed, type Plan, type PlanTask, type QaTests, type Review, type Schema } from "./schema.ts";
 import { Store, type RunRow, type TaskRow } from "./store.ts";
 import { IsolationError, ToolRegistry, type ToolContext, type ToolResult } from "./tools.ts";
 import {
@@ -22,6 +25,7 @@ import { isProtected, listFiles, readFileIn, safePath, sha256, validateWorkspace
 
 const MAX_PROMPT = 4000;
 const MAX_QA_REGENERATIONS = 2;
+const MAX_REVIEW_ROUNDS = 2;
 
 export interface EngineDeps {
   store: Store;
@@ -68,6 +72,12 @@ interface Active {
   invalid: number;
   taskId: string | null;
   evidence: TestEvidence | null;
+  contract: RequirementContract;
+  /** Implemented tasks, in the order their work was done. */
+  order: string[];
+  state: RunState;
+  /** Hash of every file as this run last saw it: a change made by someone else is never overwritten. */
+  known: Map<string, string>;
   interrupting: boolean;
   done: Promise<void>;
   limits: RunLimits;
@@ -75,7 +85,35 @@ interface Active {
   project: ProjectRecord | null;
 }
 
-interface Verdict { ok: boolean; feedback: string; signature: string; evidence: TestEvidence | null }
+/** Persisted after every validation, so a resumed run keeps its history. */
+interface RunState {
+  qaSha: string | null;
+  corrections: number;
+  reviewRounds: number;
+  /** Per problem: how many attempts did not improve anything, and what was tried. */
+  stuck: Record<string, { n: number; history: string[] }>;
+  /** Content hashes each file has had, to detect going back and forth. */
+  versions: Record<string, string[]>;
+  cli: Record<string, CliExpectation>;
+  requirements: Record<string, { status: RequirementStatus; evidence: string | null }>;
+}
+
+interface Report {
+  findings: Finding[];
+  analysis: Record<string, FileAnalysis>;
+  requirements: RunState["requirements"];
+  syntaxErrors: number;
+  testsPassed: number;
+  testsFailed: number;
+}
+
+const freshState = (): RunState => ({ qaSha: null, corrections: 0, reviewRounds: 0, stuck: {}, versions: {}, cli: {}, requirements: {} });
+const STRATEGIES = ["targeted correction", "rewrite of the affected function", "rewrite of the module", "decomposed requirement", "new plan"];
+/** Higher is better, compared in order. Changes that move none of these are not progress. */
+const score = (r: Report) => [-r.syntaxErrors, Object.values(r.requirements).filter((x) => x.status === "passed").length, r.testsPassed, -r.findings.length];
+const compare = (x: number[], y: number[]) => x.reduce((d, v, i) => d || v - y[i], 0);
+const isTestFile = (f: string) => /(^|\/)(tests?\/|test_[^/]*\.py$)/.test(f);
+const TEMPLATE_SOURCES = new Set(TEMPLATES.flatMap((t) => Object.entries(t.files).filter(([p]) => p.endsWith(".py")).map(([, c]) => c)));
 
 const short = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
 const numbered = (list: string[]) => list.map((c, i) => `${i + 1}. ${c}`).join("\n");
@@ -86,17 +124,20 @@ export function definedNames(source: string): string[] {
 }
 
 /** unittest file from the cases. Everything but the two expressions is ours. */
-export function assembleTests(reply: QaTests, modules: string[] = []): string {
+export function assembleTests(reply: QaTests, modules: string[] = [], graceful: Set<number> = new Set()): string {
   const imports = modules.filter((m) => /^[A-Za-z_]\w*$/.test(m)).flatMap((m) => [`import ${m}`, `from ${m} import *`]);
   const methods = reply.tests.map((t, i) => {
-    const body = t.raises ? `        with self.assertRaises(${t.raises}):\n            ${t.call}` : `        self.assertEqual(${t.call}, ${t.expected})`;
+    // Handling an error gracefully: a deliberate exception or a normal return are fine, a raw crash is not.
+    const body = graceful.has(t.criterion)
+      ? `        try:\n            ${t.call}\n        except ValueError:\n            pass\n        except Exception as e:\n            if type(e).__module__ == "builtins":\n                self.fail(f"not handled: {type(e).__name__}: {e}")`
+      : t.raises ? `        with self.assertRaises(${t.raises}):\n            ${t.call}` : `        self.assertEqual(${t.call}, ${t.expected})`;
     return `    def test_c${t.criterion}_${i + 1}(self):\n${body}`;
   });
   return ["import io, os, subprocess, sys, unittest", ...imports, "", "", "class QaTests(unittest.TestCase):", methods.join("\n\n"), ""].join("\n");
 }
 
 /** Why the QA reply cannot be used, or null. Guards against cases that would prove nothing. */
-export function qaReplyError(reply: QaTests, criteria: number, modules: Map<string, string>): string | null {
+export function qaReplyError(reply: QaTests, criteria: number, modules: Map<string, string>, graceful: Map<number, string> = new Map()): string | null {
   const covered = new Set(reply.tests.map((t) => t.criterion));
   const missing = Array.from({ length: criteria }, (_, i) => i + 1).filter((n) => !covered.has(n));
   if (missing.length) return `no test for acceptance criteria ${missing.join(", ")}`;
@@ -107,6 +148,11 @@ export function qaReplyError(reply: QaTests, criteria: number, modules: Map<stri
   for (const t of reply.tests) {
     if ([t.call, t.expected, t.raises].some((x) => /[\n\r;#]/.test(x))) return "call, expected and raises are single Python expressions";
     if (!usesCode.test(t.call)) return `every "call" must use the code under test (${names.slice(0, 8).join(", ")})`;
+    const handled = graceful.get(t.criterion);
+    if (handled !== undefined) {
+      if (/\b(zero|cero)\b/i.test(handled) && !/(?<![\w.])0(?![\w.])/.test(t.call)) return `the call for criterion ${t.criterion} must use 0 as the value that cannot be used`;
+      continue;
+    }
     if (t.raises && !/^[A-Za-z_]\w*(Error|Exception|Exit|Warning)$|^Exception$/.test(t.raises)) return `"raises" must be an exception name or empty, not ${t.raises}`;
     if (!t.raises && (!t.expected.trim() || t.expected.trim() === t.call.trim() || usesCode.test(t.expected))) return `"expected" must be a literal value for ${t.call}`;
   }
@@ -130,16 +176,6 @@ export function requiredFiles(planned: string[], requirement: string): string[] 
 
 /** Whether files exist is checked by the engine itself; a criterion about that would only produce useless tests. */
 const aboutFiles = (c: string) => /\bos\.(listdir|path)\b|\bexists?\b|\bdirectory\b|\bfolder\b|file structure/i.test(c);
-
-/** The sentences of the requirement that ask for behaviour: the person's own acceptance criteria. */
-export function requirementCriteria(requirement: string): string[] {
-  return requirement
-    .split(/(?<=[.!?])\s+|\n+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 12 && !/readme|standard library|how to run|\b[\w-]+\.(py|md|txt|json)\b/i.test(s))
-    .slice(0, 4)
-    .map((s) => s.slice(0, 300));
-}
 
 /** Small models split one file into many steps ("write tests", "run them"…). Keep one task per set of files. */
 export function normalizePlan(tasks: PlanTask[]): PlanTask[] {
@@ -377,10 +413,10 @@ export class Engine {
     mkdirSync(testsDir, { recursive: true, mode: 0o700 });
     const a: Active = {
       runId: run.id, root: run.workspacePath, wsId: run.workspaceId, model: run.model, requirement: run.prompt, params: JSON.parse(run.paramsJson) as InferenceParams, testsDir,
-      controller: new AbortController(), since: Date.now(), previousMs: run.activeMs, waitMs: 0, pausedMs: 0, paused: false, wake: null, pending: null, invalid: 0, taskId: null, evidence: null, interrupting: false,
+      controller: new AbortController(), since: Date.now(), previousMs: run.activeMs, waitMs: 0, pausedMs: 0, paused: false, wake: null, pending: null, invalid: 0, taskId: null, evidence: null, interrupting: false, contract: this.store.contract<RequirementContract>(run.id) ?? buildContract(run.prompt), state: this.store.progress<{ state: RunState }>(run.id).at(-1)?.state ?? freshState(), known: new Map(), order: [],
       done: Promise.resolve(), limits: this.limits, project: this.projectAt(run.workspacePath),
     };
-    if (a.project?.profile === "extended") a.limits = { ...this.limits, maxAttemptsPerTask: 5, maxLlmRequests: 60, tokenBudget: 100_000 };
+    if (a.project?.profile === "extended") a.limits = { ...this.limits, maxCorrections: 16, maxLlmRequests: 60, tokenBudget: 100_000 };
     this.active = a;
     // Deferred, so the caller gets the run id before the first event of the run.
     a.done = new Promise<void>((resolve) => setImmediate(resolve)).then(() => this.drive(a)).finally(() => {
@@ -401,12 +437,15 @@ export class Engine {
         if (e instanceof ProviderError) throw new Stop("blocked", e.code === "cloud_model" ? "cloud_model" : "model_unavailable", e.message);
         throw e;
       }
+      this.fixContract(a);
+      for (const file of this.safeFiles(a)) a.known.set(file, this.hashOf(a, file));
       if (!hasTasks) {
-        await this.plan(a);
+        if (this.existingSources(a).length) this.adopt(a);
+        else await this.plan(a);
         this.store.setRunStatus(a.runId, "running");
       }
-      for (let task = this.nextTask(a); task; task = this.nextTask(a)) await this.runTask(a, task.id, "");
-      await this.finalValidation(a);
+      for (let task = this.nextTask(a); task; task = this.nextTask(a)) await this.implement(a, task.id);
+      await this.converge(a);
       this.finish(a, "completed", null, "");
     } catch (e) {
       if (a.interrupting) return this.interrupt(a);
@@ -439,9 +478,10 @@ export class Engine {
     const activeMs = this.activeMs(a);
     const summary: RunSummary = {
       status, reason, detail: detail ? short(detail, 1200) : null, files: this.safeFiles(a),
+      requirements: a.contract.requirements.map((r) => ({ id: r.id, description: r.description, status: a.state.requirements[r.id]?.status ?? "pending" })),
       tasksPassed: tasks.filter((t) => t.status === "passed").length, tasksTotal: tasks.length,
       testsRun: a.evidence?.testsRun ?? 0, testsPassed: a.evidence?.passed ?? 0,
-      corrections: tasks.reduce((n, t) => n + Math.max(0, t.attempts - 1), 0),
+      corrections: a.state.corrections,
       totalTokens: total.totalTokens, durationMs: Math.round(activeMs), permissionWaitMs: Math.round(a.waitMs),
       errors: status === "completed" ? [] : [...(a.evidence?.problems.map((p) => `${p.test}: ${p.detail.trim().split("\n").pop()}`) ?? []), ...(detail ? [short(detail, 300)] : [])].slice(0, 8),
     };
@@ -600,12 +640,43 @@ export class Engine {
     return short(error, 300);
   }
 
+  // ---- contract
+
+  /** The contract is fixed before any agent works. It comes from the prompt alone and cannot be changed later. */
+  private fixContract(a: Active) {
+    if (this.store.contract(a.runId)) return;
+    const gaps = coverageGaps(a.contract);
+    if (gaps.length || !a.contract.requirements.length) throw new Stop("failed", "requirement_coverage", `No requirement covers: ${gaps.join(" | ") || "the whole prompt"}`);
+    this.store.saveContract(a.runId, a.contract);
+    this.emit("contract.created", a.runId, { requirements: a.contract.requirements.map((r) => `${r.id} ${r.category}: ${short(r.description, 120)}`) }, { agentId: "mate-orchestrator" });
+  }
+
+  private requirementList(a: Active): string {
+    return a.contract.requirements.map((r) => `${r.id}: ${r.description}`).join("\n");
+  }
+
+  /** Python code of a MateIDE project that is not just a template: there is something to validate before writing. */
+  private existingSources(a: Active): string[] {
+    if (!a.project) return [];
+    return this.safeFiles(a).filter((f) => f.endsWith(".py") && !isTestFile(f) && !TEMPLATE_SOURCES.has(readFileSync(join(a.root, f), "utf8")));
+  }
+
+  private artifacts(a: Active): string[] {
+    return [...new Set(a.contract.requirements.flatMap((r) => r.expectedArtifacts))];
+  }
+
+  private adopt(a: Active) {
+    const files = [...new Set([...this.existingSources(a), ...this.artifacts(a)])];
+    this.store.addTasks(a.runId, [{ key: "existing", title: "Validate the existing implementation", description: "Check the code already in the project against the requirements.", dependsOn: [], acceptanceCriteria: a.contract.requirements.map((r) => r.description), expectedFiles: files }]);
+    for (const t of this.store.tasks(a.runId)) this.emit("task.created", a.runId, { title: t.title, files: t.expectedFiles, dependsOn: [] }, { taskId: t.id, agentId: "mate-orchestrator" });
+  }
+
   // ---- planning
 
   private async plan(a: Active) {
     const agent = agentByRole("planner");
     const max = a.limits.maxTasks;
-    const plan = await this.ask<Plan>(a, agent, null, { system: agent.systemPrompt, required: [`Requirement:\n${a.requirement}`, `Return at most ${max} tasks.`, ...(a.project ? [`The project already has these files. Change them or add to them; do not duplicate them: ${listFiles(a.root).filter((f) => !isProtected(f)).join(", ")}`] : [])] }, planSchema(max), (text) => {
+    const plan = await this.ask<Plan>(a, agent, null, { system: agent.systemPrompt, required: [`Requirement:\n${a.requirement}`, `Every one of these must be covered:\n${this.requirementList(a)}`, `Return at most ${max} tasks.`, ...(a.project ? [`The project already has these files. Change them or add to them; do not duplicate them: ${listFiles(a.root).filter((f) => !isProtected(f)).join(", ")}`] : [])] }, planSchema(max), (text) => {
       const parsed = parsePlan(text, max);
       if (!parsed.ok) return parsed;
       try {
@@ -617,12 +688,10 @@ export class Engine {
     });
     const withoutTests = plan.tasks.map((t) => ({ ...t, expectedFiles: requiredFiles(t.expectedFiles, a.requirement) }));
     const tasks = normalizePlan(withoutTests).map(({ id, ...t }) => ({ key: id, ...t, acceptanceCriteria: t.acceptanceCriteria.filter((c) => !aboutFiles(c)) }));
-    // The last task carries what the person actually asked for, ahead of the planner's wording.
-    const last = tasks[tasks.length - 1];
-    last.acceptanceCriteria = [...new Set([...requirementCriteria(a.requirement), ...last.acceptanceCriteria])].slice(0, 5);
     for (const t of tasks) if (!t.acceptanceCriteria.length) t.acceptanceCriteria = [t.title];
     const planned = tasks.flatMap((t) => t.expectedFiles.map((f) => f.toLowerCase()));
-    tasks[tasks.length - 1].expectedFiles.push(...filesNamedIn(a.requirement).filter((f) => !isProtected(f) && !planned.includes(f.toLowerCase())));
+    // What the contract asks for is delivered whether or not the plan mentions it.
+    tasks[tasks.length - 1].expectedFiles.push(...this.artifacts(a).filter((f) => !isProtected(f) && !planned.includes(f.toLowerCase())));
     this.store.addTasks(a.runId, tasks);
     this.store.addMessage(a.runId, null, agent.id, "plan", plan.summary);
     for (const t of this.store.tasks(a.runId)) this.emit("task.created", a.runId, { title: t.title, files: t.expectedFiles, dependsOn: t.dependsOn }, { taskId: t.id, agentId: agent.id });
@@ -630,14 +699,14 @@ export class Engine {
 
   private nextTask(a: Active): TaskRow | null {
     const tasks = this.store.tasks(a.runId);
-    const passed = new Set(tasks.filter((t) => t.status === "passed").map((t) => t.key));
-    const next = tasks.find((t) => t.status === "pending" && t.dependsOn.every((d) => passed.has(d)));
+    const done = new Set(tasks.filter((t) => t.status === "passed" || t.status === "awaiting_qa").map((t) => t.key));
+    const next = tasks.find((t) => !t.key.startsWith("fix-") && t.status === "pending" && t.dependsOn.every((d) => done.has(d)));
     if (!next) return null;
     this.store.setTaskStatus(next.id, "ready");
     return next;
   }
 
-  // ---- development loop
+  // ---- implementation
 
   /** Built-in specialist guidance for the project type. The text comes from the catalog, never from project files. */
   private withSpecialists(a: Active, developer: AgentProfile): AgentProfile {
@@ -646,118 +715,116 @@ export class Engine {
     return extra.length ? { ...developer, systemPrompt: `${developer.systemPrompt}\n${extra.join("\n")}` } : developer;
   }
 
-  private async runTask(a: Active, taskId: string, firstFeedback: string) {
+  /** First version of a task. Whether it works is decided later, by the gates, for the whole project. */
+  private async implement(a: Active, taskId: string) {
     a.taskId = taskId;
     const developer = this.withSpecialists(a, agentByRole("developer"));
-    const load = () => this.store.tasks(a.runId).find((t) => t.id === taskId)!;
-    let feedback = firstFeedback || [...this.store.attempts(taskId)].reverse().find((x) => x.feedback)?.feedback || "";
-    const max = a.project?.profile === "extended" ? a.limits.maxAttemptsPerTask : Math.min(a.limits.maxAttemptsPerTask, developer.maxIterations);
-    while (load().attempts < max) {
-      await this.gate(a);
-      const attempt = this.store.startAttempt(taskId);
-      const ids = { taskId, attemptId: attempt.id };
-      this.store.setTaskStatus(taskId, "assigned");
-      const task = load();
-      if (attempt.n > 1) this.emit("task.retrying", a.runId, { title: task.title, attempt: attempt.n }, { ...ids, agentId: developer.id });
-      this.emit("task.assigned", a.runId, { title: task.title, attempt: attempt.n }, { ...ids, agentId: developer.id });
-      this.store.setTaskStatus(taskId, "running");
-
-      const reply = await this.develop(a, developer, task, ids, feedback);
+    const attempt = this.store.startAttempt(taskId);
+    const ids = { taskId, attemptId: attempt.id };
+    this.store.setTaskStatus(taskId, "assigned");
+    const task = this.store.tasks(a.runId).find((t) => t.id === taskId)!;
+    this.emit("task.assigned", a.runId, { title: task.title, attempt: attempt.n }, { ...ids, agentId: developer.id });
+    this.store.setTaskStatus(taskId, "running");
+    if (task.key !== "existing") {
+      const reply = await this.develop(a, developer, task, ids);
       this.store.addMessage(a.runId, taskId, developer.id, "implementation", reply.summary);
-      const errors: string[] = [];
       for (const action of new Map(reply.actions.map((x) => [JSON.stringify(x), x])).values()) {
-        const result = await this.tool(a, developer, action.tool, action.arguments, ids, `Implement: ${task.title}`);
-        if (result.denied) {
-          this.store.endAttempt(attempt.id, "failed", { feedback: result.error ?? "" });
-          throw new Stop("blocked", "permission_denied", `${developer.displayName} needs ${result.denied} and it was denied.`);
-        }
-        if (!result.success) errors.push(`${action.tool}: ${result.error}`);
+        await this.act(a, developer, action.tool, action.arguments, ids, `Implement: ${task.title}`);
       }
-      this.store.setTaskStatus(taskId, "awaiting_qa");
-
-      const patchHash = sha256(this.safeFiles(a).map((f) => `${f}\0${sha256(readFileSync(join(a.root, f), "utf8"))}`).join("\n"));
-      const previous = this.store.attempts(taskId).filter((x) => x.id !== attempt.id && x.status === "failed");
-      if (previous.some((x) => x.patchHash === patchHash)) {
-        this.store.endAttempt(attempt.id, "failed", { patchHash, feedback });
-        throw new Stop("failed", "no_progress", "The developer produced the same files as a previous failed attempt.");
-      }
-
-      const verdict = await this.validate(a, load(), ids, errors);
-      if (verdict.ok) {
-        this.store.endAttempt(attempt.id, "passed", { patchHash, evidence: verdict.evidence });
-        this.store.setTaskStatus(taskId, "passed");
-        this.emit("task.completed", a.runId, { title: task.title }, { ...ids, agentId: "mate-orchestrator" });
-        a.taskId = null;
-        return;
-      }
-      this.store.endAttempt(attempt.id, "failed", { patchHash, errorSignature: verdict.signature, evidence: verdict.evidence, feedback: verdict.feedback });
-      const repeats = this.store.attempts(taskId).filter((x) => x.errorSignature === verdict.signature).length;
-      if (repeats >= 3) throw new Stop("failed", "no_progress", "The same failure repeated three times.");
-      feedback = verdict.feedback;
-      this.store.setTaskStatus(taskId, "retrying");
     }
-    throw new Stop("failed", "retries_exhausted", `"${load().title}" still fails after ${max} attempts.\n${feedback}`);
+    this.store.setTaskStatus(taskId, "awaiting_qa");
+    this.store.endAttempt(attempt.id, "passed");
+    a.order.push(taskId);
+    a.taskId = null;
   }
 
-  private async develop(a: Active, developer: AgentProfile, task: TaskRow, ids: { taskId: string; attemptId: string }, feedback: string): Promise<DeveloperReply> {
+  private hashOf(a: Active, file: string): string {
+    try {
+      return sha256(readFileSync(join(a.root, file), "utf8"));
+    } catch {
+      return "";
+    }
+  }
+
+  /** A writing tool call. Files changed by someone else since the run last saw them stop the run. */
+  private async act(a: Active, developer: AgentProfile, name: string, args: Record<string, unknown>, ids: { taskId: string; attemptId: string }, reason: string): Promise<boolean> {
+    const path = String(args.path ?? "").replace(/^\.\//, "");
+    const before = this.hashOf(a, path);
+    if (before && a.known.has(path) && a.known.get(path) !== before) throw new Stop("failed", "workspace_changed", `${path} was changed outside this run; it will not be overwritten.`);
+    const result = await this.tool(a, developer, name, args, ids, reason);
+    if (result.denied) throw new Stop("blocked", "permission_denied", `${developer.displayName} needs ${result.denied} and it was denied.`);
+    for (const file of result.affectedFiles) {
+      a.known.set(file, this.hashOf(a, file));
+      (a.state.versions[file] ??= []).push(...[before, this.hashOf(a, file)].filter((h) => h && !a.state.versions[file].includes(h)));
+    }
+    return result.success;
+  }
+
+  private async read(a: Active, agent: AgentProfile, path: string, ids: { taskId: string | null; attemptId: string | null }, reason: string): Promise<string | null> {
+    const r = await this.tool(a, agent, "read_file", { path }, ids, reason);
+    if (r.denied) throw new Stop("blocked", "permission_denied", `${agent.displayName} needs ${r.denied} and it was denied.`);
+    return r.success ? r.output : null;
+  }
+
+  private async develop(a: Active, developer: AgentProfile, task: TaskRow, ids: { taskId: string; attemptId: string }): Promise<DeveloperReply> {
     const existing = this.safeFiles(a);
-    const files: { path: string; content: string; essential?: boolean }[] = [];
+    const files: { path: string; content: string }[] = [];
     const ordered = [...existing].sort((x, y) => Number(task.expectedFiles.includes(y)) - Number(task.expectedFiles.includes(x)));
-    for (const path of ordered.slice(0, 6)) {
-      const r = await this.tool(a, developer, "read_file", { path }, ids, `Read existing code for: ${task.title}`);
-      if (r.denied) throw new Stop("blocked", "permission_denied", `${developer.displayName} needs ${r.denied} and it was denied.`);
-      // When fixing, the developer must see the whole file it is about to rewrite.
-      if (r.success) files.push({ path, content: r.output, essential: !!feedback && task.expectedFiles.includes(path) && path.endsWith(".py") });
+    for (const path of ordered.slice(0, 4)) {
+      const content = await this.read(a, developer, path, ids, `Read existing code for: ${task.title}`);
+      if (content !== null) files.push({ path, content });
     }
     const required = [
       `Requirement:\n${a.requirement}`,
+      `All requirements of the project:\n${this.requirementList(a)}`,
       `Your task: ${task.title}\n${task.description}`,
-      `Acceptance criteria:\n${numbered(task.acceptanceCriteria)}`,
       `Files to produce: ${task.expectedFiles.join(", ") || "as needed"}`,
     ];
-    if (feedback) required.push(`The previous attempt failed. Fix the implementation.\n${feedback}`);
-    if (feedback.startsWith("Syntax errors") && task.expectedFiles.length) return this.developByFile(a, developer, task, required, files);
-    return this.ask<DeveloperReply>(a, developer, task.id, { system: developer.systemPrompt, required, files }, developerFormat, (text) => {
-      const parsed = parseJson<DeveloperReply>(text, developerSchema);
-      if (!parsed.ok) return parsed;
-      for (const action of parsed.value.actions) {
-        const why = this.registry.invalid(developer, action.tool, action.arguments);
-        if (why) return { ok: false, error: why };
-        if (action.tool === "write_file" && !String(action.arguments.content).trim() && !String(action.arguments.path).endsWith("__init__.py")) {
-          return { ok: false, error: `the content of ${String(action.arguments.path)} is empty; write the whole file` };
+    if (a.contract.requirements.some((r) => r.category === "cli")) required.push("The command line program takes its values from command line arguments (never input()), and the README shows an example command with concrete values.");
+    try {
+      return await this.ask<DeveloperReply>(a, developer, task.id, { system: developer.systemPrompt, required, files }, developerFormat, (text) => {
+        const parsed = parseJson<DeveloperReply>(text, developerSchema);
+        if (!parsed.ok) return parsed;
+        for (const action of parsed.value.actions) {
+          const why = this.registry.invalid(developer, action.tool, action.arguments);
+          if (why) return { ok: false, error: why };
+          if (action.tool === "write_file" && !String(action.arguments.content).trim() && !String(action.arguments.path).endsWith("__init__.py")) {
+            return { ok: false, error: `the content of ${String(action.arguments.path)} is empty; write the whole file` };
+          }
         }
-      }
-      const written = new Set(parsed.value.actions.map((x) => String(x.arguments.path ?? "").replace(/^\.\//, "")));
-      const absent = this.missingFiles(a, task.expectedFiles).filter((f) => !written.has(f));
-      if (absent.length) return { ok: false, error: `you did not write ${absent.join(", ")}; include one write_file action for each` };
-      return parsed;
-    }, 0.2 * (task.attempts - 1));
+        const written = new Set(parsed.value.actions.map((x) => String(x.arguments.path ?? "").replace(/^\.\//, "")));
+        const absent = this.missingFiles(a, task.expectedFiles).filter((f) => !written.has(f));
+        if (absent.length) return { ok: false, error: `you did not write ${absent.join(", ")}; include one write_file action for each` };
+        return parsed;
+      });
+    } catch (e) {
+      // Code that does not survive JSON is asked for again as plain files. Forbidden actions are not.
+      if (!(e instanceof Stop && e.reason === "invalid_model_responses" && /valid JSON|cut off|is empty|did not write/.test(e.message))) throw e;
+      a.invalid = 0;
+      return this.developByFile(a, developer, task, required, files);
+    }
   }
 
   /** Fallback without JSON: one plain file per request, turned into the same validated write_file actions. */
   private async developByFile(a: Active, developer: AgentProfile, task: TaskRow, required: string[], files: { path: string; content: string }[]): Promise<DeveloperReply> {
-    const missing = this.missingFiles(a, task.expectedFiles);
-    const targets = task.expectedFiles.filter((f) => f.endsWith(".py") || missing.includes(f));
     const actions: DeveloperReply["actions"] = [];
-    for (const path of targets) {
-      const content = await this.ask<string>(a, developer, task.id, { system: DEVELOPER_FILE_PROMPT, required: [...required, `Write the file ${path} now.`], files: files.filter((f) => f.path === path) }, undefined, (text) => {
-        const found = fencedContent(text);
-        return found ? { ok: true, value: found } : { ok: false, error: "answer with one code block containing the whole file" };
-      }, 0.2 * (task.attempts - 1));
+    for (const path of task.expectedFiles) {
+      const system = path.endsWith(".md") ? DEVELOPER_PROMPTS.documentation : DEVELOPER_PROMPTS.implement;
+      const content = await this.askFile(a, developer, task.id, path, { system, required: [...required, `Write the file ${path} now.`], files: files.filter((f) => f.path === path) }, 0);
       actions.push({ tool: "write_file", arguments: { path, content } });
     }
-    return { status: "action_required", summary: `Rewrote ${targets.join(", ")}`, actions };
+    return { status: "action_required", summary: `Wrote ${task.expectedFiles.join(", ")}`, actions };
   }
 
-  // ---- independent validation
-
-  private async syntaxErrors(a: Active, files: string[]): Promise<string> {
-    if (!files.length) return "";
-    const script = "import ast,sys\nfor p in sys.argv[1:]:\n try: ast.parse(open(p,encoding='utf-8').read(),p)\n except (SyntaxError,ValueError) as e: print(f'{p}: line {getattr(e,\"lineno\",0)}: {getattr(e,\"msg\",e)}')";
-    const r = await this.deps.sandbox.python({ cwd: a.root, readOnly: [a.root, a.testsDir], args: ["-c", script, ...files], timeoutMs: a.limits.maxCommandMs, signal: a.controller.signal });
-    if (r.unavailable) throw new IsolationError(r.unavailable);
-    return r.exitCode === 0 ? r.stdout.trim() : r.stderr.trim() || "the syntax check failed";
+  private askFile(a: Active, developer: AgentProfile, taskId: string, path: string, parts: ContextParts, warmth: number): Promise<string> {
+    return this.ask<string>(a, developer, taskId, parts, undefined, (text) => {
+      // A README has code blocks of its own: an answer that is already Markdown is taken whole.
+      const found = /\.md$/i.test(path) && text.trimStart().startsWith("#") ? `${text.trim()}\n` : fencedContent(text);
+      return found ? { ok: true, value: found } : { ok: false, error: "answer with one code block containing the whole file" };
+    }, warmth);
   }
+
+  // ---- deterministic validation
 
   private missingFiles(a: Active, files: string[]): string[] {
     return files.filter((f) => {
@@ -769,77 +836,206 @@ export class Engine {
     });
   }
 
-  private async validate(a: Active, task: TaskRow, ids: { taskId: string; attemptId: string }, toolErrors: string[]): Promise<Verdict> {
-    const qa = agentByRole("qa");
-    const fail = (feedback: string, signature = feedback, evidence: TestEvidence | null = null): Verdict => {
-      this.emit("qa.failed", a.runId, { detail: short(feedback, 300), passed: evidence?.passed ?? 0, failed: (evidence?.failed ?? 0) + (evidence?.errors ?? 0) }, { ...ids, agentId: qa.id });
-      return { ok: false, feedback: short(feedback, 1500), signature: sha256(signature), evidence };
-    };
-    const missing = this.missingFiles(a, task.expectedFiles);
-    if (missing.length) return fail(`Required files are missing or empty: ${missing.join(", ")}.${toolErrors.length ? ` Errors: ${toolErrors.join("; ")}` : ""}`);
-    if (toolErrors.length) return fail(`Some actions failed: ${toolErrors.join("; ")}`);
-    const sources = this.safeFiles(a).filter((f) => f.endsWith(".py"));
-    const syntax = await this.syntaxErrors(a, sources);
-    if (syntax) return fail(`Syntax errors:\n${syntax}`);
-    if (!sources.length) {
-      // Documentation-only step: the files exist; the run still needs executed tests to finish.
-      this.emit("qa.passed", a.runId, { detail: "required files present", tests: 0 }, { ...ids, agentId: qa.id });
-      return { ok: true, feedback: "", signature: "", evidence: null };
-    }
-
-    const testFile = join(a.testsDir, `test_t${this.store.tasks(a.runId).findIndex((t) => t.id === task.id) + 1}.py`);
-    for (let regeneration = 0; ; regeneration++) {
-      if (!task.qaSha || !existsSync(testFile) || regeneration > 0) task.qaSha = await this.writeTests(a, qa, task, ids, testFile, regeneration > 0);
-      const evidence = await this.runTests(a, qa, ids);
-      a.evidence = evidence;
-      if (evidence.exitCode === 0 && !evidence.timedOut && evidence.testsRun > 0 && evidence.passed > 0 && !evidence.failed && !evidence.errors && !evidence.skipped) {
-        this.emit("qa.passed", a.runId, { detail: `${evidence.passed}/${evidence.testsRun} tests passed`, tests: evidence.testsRun }, { ...ids, agentId: qa.id });
-        return { ok: true, feedback: "", signature: "", evidence };
-      }
-      if (isTestDefect(evidence, a.testsDir) && regeneration < MAX_QA_REGENERATIONS) continue;
-      const problems = evidence.problems.slice(0, 3).map((p) => `${p.test}\n${short(p.detail.trim().split("\n").slice(-6).join("\n"), 400)}`).join("\n\n") || `${evidence.testsRun} tests ran, ${evidence.passed} passed.`;
-      const signature = evidence.problems.map((p) => `${p.test}:${p.detail.trim().split("\n").pop()}`).join("|") || "no-tests";
-      const advice = await this.review(a, agentByRole("reviewer"), task, problems);
-      return fail(`Test results: ${evidence.passed} passed, ${evidence.failed} failed, ${evidence.errors} errors.\n${problems}${advice ? `\nQA advice: ${advice}` : ""}`, signature, evidence);
-    }
+  private async analyse(a: Active, files: string[]): Promise<Record<string, FileAnalysis>> {
+    if (!files.length) return {};
+    const r = await this.deps.sandbox.python({ cwd: a.root, readOnly: [a.root], args: ["-c", ANALYSIS_SCRIPT, ...files], timeoutMs: a.limits.maxCommandMs, signal: a.controller.signal });
+    if (r.unavailable) throw new IsolationError(r.unavailable);
+    a.controller.signal.throwIfAborted();
+    if (r.exitCode !== 0) throw new Stop("failed", "analysis_failed", short(r.stderr, 600));
+    return JSON.parse(r.stdout) as Record<string, FileAnalysis>;
   }
 
-  private async writeTests(a: Active, qa: AgentProfile, task: TaskRow, ids: { taskId: string; attemptId: string }, testFile: string, repairing: boolean): Promise<string> {
-    const modules = new Map<string, string>();
-    const files: { path: string; content: string }[] = [];
-    for (const path of this.safeFiles(a).filter((f) => f.endsWith(".py") || /\.md$/i.test(f)).sort((x, y) => Number(y.endsWith(".py")) - Number(x.endsWith(".py"))).slice(0, 6)) {
-      const r = await this.tool(a, qa, "read_file", { path }, ids, `Read the implementation to test: ${task.title}`);
-      if (r.denied) throw new Stop("blocked", "permission_denied", `${qa.displayName} needs ${r.denied} and it was denied.`);
-      if (r.success) {
-        files.push({ path, content: r.output });
-        modules.set(path, r.output);
-      }
+  /** The README MateIDE generated, when the project has one: keeping it is not documenting anything. */
+  private isBoilerplate(a: Active, readme: string): boolean {
+    if (a.project && a.project.manifest["README.md"] === sha256(readme)) return true;
+    const generic = findTemplate(a.project?.template ?? "")?.files["README.md"];
+    return !!generic && readme.replace(/\s+/g, "") === generic.replace(/\s+/g, "");
+  }
+
+  /** Every gate, from scratch. Only this decides whether the requirements are met. */
+  private async validate(a: Active, ids: { taskId: string | null; attemptId: string | null }): Promise<Report> {
+    await this.gate(a);
+    const reqs = a.contract.requirements;
+    const of = (...categories: Requirement["category"][]) => reqs.filter((r) => categories.includes(r.category));
+    const report: Report = { findings: [], analysis: {}, requirements: Object.fromEntries(reqs.map((r) => [r.id, { status: "pending", evidence: null }])), syntaxErrors: 0, testsPassed: 0, testsFailed: 0 };
+    const add = (f: Finding) => report.findings.push(f);
+    const mark = (r: Requirement, status: RequirementStatus, evidence: string) => (report.requirements[r.id] = { status, evidence: short(evidence, 300) });
+    const sources = this.safeFiles(a).filter((f) => f.endsWith(".py") && !isTestFile(f));
+    const named = this.artifacts(a).filter((f) => f.endsWith(".py"));
+
+    // Gate 1: files. A README is judged by gate 6.
+    const expected = [...new Set([...this.store.tasks(a.runId).filter((t) => !t.key.startsWith("fix-")).flatMap((t) => t.expectedFiles), ...this.artifacts(a)])];
+    for (const file of this.missingFiles(a, expected.filter((f) => !/^readme\.md$/i.test(f)))) {
+      add(finding({ gate: 1, code: "missing_file", file, message: `${file} is missing or empty.`, requirementIds: reqs.filter((r) => r.expectedArtifacts.includes(file)).map((r) => r.id) }));
     }
+    for (const r of of("artifact")) if (!this.missingFiles(a, r.expectedArtifacts).length) mark(r, "passed", `${r.expectedArtifacts.join(", ")} exists`);
+
+    // Gate 2: syntax. Nothing after it means anything while a file does not parse.
+    report.analysis = await this.analyse(a, sources);
+    for (const [file, info] of Object.entries(report.analysis)) {
+      if (!info.error) continue;
+      report.syntaxErrors++;
+      add(finding({ gate: 2, code: "syntax", file, line: info.error.line, message: `line ${info.error.line}: ${info.error.msg}` }));
+    }
+    if (!report.syntaxErrors) {
+      // Gate 3: code that is there but does nothing.
+      for (const [file, info] of Object.entries(report.analysis)) {
+        for (const fn of info.functions.filter((f) => f.stub)) add(finding({ gate: 3, code: "stub", file, line: fn.start, symbol: fn.name, message: `${fn.name}() has no implementation.` }));
+        if (info.guard?.trivial) add(finding({ gate: 3, code: "empty_entry_point", file, line: info.guard.line, message: `The "if __name__ == '__main__'" block does nothing.`, requirementIds: of("cli").map((r) => r.id) }));
+      }
+      const external = Object.entries(report.analysis).flatMap(([file, info]) => info.external.map((name) => ({ file, name })));
+      for (const r of of("constraint")) {
+        for (const x of external) add(finding({ gate: 3, code: "external_import", file: x.file, message: `It imports "${x.name}", which is not in the standard library.`, requirementIds: [r.id] }));
+        if (!external.length && sources.length) mark(r, "passed", `no third-party imports in ${sources.length} file(s)`);
+      }
+      await this.validateBehaviour(a, ids, report);
+      await this.validateProgram(a, ids, report, entryPoint(report.analysis, named), sources);
+    }
+    for (const f of report.findings) for (const id of f.requirementIds) if (report.requirements[id]) report.requirements[id] = { status: "failed", evidence: short(f.message, 300) };
+    report.findings.sort((x, y) => x.gate - y.gate);
+    return report;
+  }
+
+  /** Gate 4: independent tests of each behaviour, written without seeing the function bodies. */
+  private async validateBehaviour(a: Active, ids: { taskId: string | null; attemptId: string | null }, report: Report) {
+    const reqs = testable(a.contract);
+    if (!reqs.length) return;
+    const sources = Object.keys(report.analysis);
+    const fallback = this.artifacts(a).find((f) => f.endsWith(".py")) ?? sources[0] ?? "main.py";
+    // Behaviour can only be checked through something callable.
+    if (!sources.some((f) => report.analysis[f].functions.length || /^(class\s|[A-Za-z_]\w*\s*=)/m.test(readFileSync(join(a.root, f), "utf8")))) {
+      report.findings.push(finding({ gate: 4, code: "no_code", file: fallback, message: "No function implements the requirement. Put each behaviour in a function that returns its result.", requirementIds: reqs.map((r) => r.id) }));
+      return;
+    }
+    if (report.findings.some((f) => f.code === "stub")) return; // tests of empty functions would only repeat that
+    const qa = agentByRole("qa");
+    const testFile = join(a.testsDir, "test_contract.py");
+    let evidence: TestEvidence;
+    for (let regeneration = 0; ; regeneration++) {
+      if (!a.state.qaSha || !existsSync(testFile) || regeneration > 0) await this.writeTests(a, qa, reqs, report.analysis, ids, testFile, regeneration > 0);
+      evidence = await this.runTests(a, qa, ids);
+      if (!isTestDefect(evidence, a.testsDir) || regeneration >= MAX_QA_REGENERATIONS) break;
+    }
+    a.evidence = evidence;
+    report.testsPassed = evidence.passed;
+    report.testsFailed = evidence.failed + evidence.errors;
+    const ran = evidence.exitCode === 0 && !evidence.timedOut && evidence.testsRun > 0;
+    const code = readFileSync(testFile, "utf8");
+    reqs.forEach((r, i) => {
+      const problem = evidence.problems.find((p) => !ran || new RegExp(`test_c${i + 1}_`).test(p.test));
+      if (ran && !problem) {
+        report.requirements[r.id] = { status: "passed", evidence: `test c${i + 1} passed` };
+        return;
+      }
+      const body = new RegExp(`def test_c${i + 1}_\\d+\\(self\\):\\n([\\s\\S]*?)(?=\\n\\n|$)`).exec(code)?.[1].replace(/^ {8}/gm, "") ?? "";
+      const error = problem?.detail.trim().split("\n").slice(-3).join("\n") ?? "the test did not run";
+      const target = Object.entries(report.analysis).flatMap(([file, info]) => info.functions.map((fn) => ({ file, fn }))).find(({ fn }) => new RegExp(`\\b${fn.name}\\(`).test(body));
+      const lastFile = [...error.matchAll(/File "([^"]+)"/g)].at(-1)?.[1];
+      const file = target?.file ?? sources.find((f) => lastFile?.endsWith(f)) ?? fallback;
+      report.findings.push(finding({ gate: 4, code: `test_c${i + 1}`, file, symbol: target?.fn.name ?? null, message: `This test fails:\n${short(body, 300)}\n${short(error, 400)}`, requirementIds: [r.id] }));
+    });
+  }
+
+  /** Gates 5 and 6: the program runs as its own documentation says, and the documentation is about this project. */
+  private async validateProgram(a: Active, ids: { taskId: string | null; attemptId: string | null }, report: Report, entry: string | null, sources: string[]) {
+    const reqs = a.contract.requirements;
+    const cli = reqs.filter((r) => r.category === "cli");
+    const docs = reqs.filter((r) => r.category === "documentation" || r.category === "usage_docs");
+    if (!cli.length && !docs.length) return;
+    const add = (f: Finding) => report.findings.push(f);
+    const qa = agentByRole("qa");
+    const program = entry ?? this.artifacts(a).find((f) => f.endsWith(".py")) ?? sources.find((f) => !f.includes("/")) ?? sources[0] ?? "main.py";
+    if (cli.length && !entry) add(finding({ gate: 5, code: "no_entry_point", file: program, message: `No file has a working "if __name__ == '__main__'" entry point.`, requirementIds: cli.map((r) => r.id) }));
+
+    let readme = "";
+    try {
+      readme = readFileIn(a.root, "README.md");
+    } catch {
+      /* missing */
+    }
+    const needsCommand = cli.length > 0 || docs.some((r) => r.category === "usage_docs");
+    const readmeFinding = (code: string, message: string) => add(finding({ gate: 6, code, file: "README.md", message, requirementIds: (code === "no_command" && !docs.length ? cli : docs).map((r) => r.id) }));
+    if (docs.length && !readme.trim()) return readmeFinding("readme_missing", "README.md is missing or empty.");
+    if (docs.length && this.isBoilerplate(a, readme)) return readmeFinding("readme_template", "README.md is still the generic template: it does not describe this project.");
+    if (!needsCommand) {
+      for (const r of docs) report.requirements[r.id] = { status: "passed", evidence: "README.md is specific to the project" };
+      return;
+    }
+    const commands = documentedCommands(readme);
+    const unknown = commands.find((c) => this.missingFiles(a, [c.file]).length);
+    if (unknown) return readmeFinding("unknown_file", `README.md runs ${unknown.file}, which does not exist. The program is ${program}.`);
+    const example = commands.find((c) => c.args.some((x) => !x.startsWith("-"))) ?? null;
+    if (!example) return readmeFinding("no_command", `README.md needs a command that runs ${program} with example values, such as: python3 ${program} <real arguments>.`);
+    if (cli.length && !entry) return;
+
+    const runs = [example, ...commands.filter((c) => c !== example)].slice(0, 3);
+    for (const [i, command] of runs.entries()) {
+      const line = `python3 ${command.file} ${command.args.join(" ")}`.trim();
+      // What the main command must print is decided from the requirement, not from the code.
+      const expectation = i === 0 && cli.length ? await this.expectation(a, qa, line, command.args) : { expected: "", stdin: "" };
+      const r = await this.tool(a, qa, "run_python", { path: command.file, args: command.args, stdin: expectation.stdin }, ids, `Run the documented command: ${line}`);
+      if (r.denied) throw new Stop("blocked", "permission_denied", `${qa.displayName} needs ${r.denied} and it was denied.`);
+      const execution = { exitCode: r.exitCode, stdout: r.output, stderr: r.error && r.error !== "timed out" ? r.error : "", timedOut: r.error === "timed out" };
+      const problem = executionProblem(execution, expectation.expected || null);
+      if (!problem) continue;
+      // Wrong arguments are a documentation mistake; anything else is the program's.
+      if (/^usage:/m.test(execution.stderr) && !/Traceback/.test(execution.stderr)) readmeFinding("bad_command", `The documented command \`${line}\` is rejected by the program: ${short(execution.stderr.trim(), 300)}`);
+      else add(finding({ gate: 5, code: "command_failed", file: command.file, message: `Running \`${line}\`, ${short(problem, 500)}`, requirementIds: (cli.length ? cli : docs).map((x) => x.id) }));
+      return;
+    }
+    const evidence = `\`python3 ${example.file} ${example.args.join(" ")}\` ran successfully`;
+    for (const r of [...cli, ...docs]) report.requirements[r.id] = { status: "passed", evidence };
+  }
+
+  private async expectation(a: Active, qa: AgentProfile, line: string, args: string[]): Promise<CliExpectation> {
+    const cached = a.state.cli[line];
+    if (cached) return cached;
+    const answer = await this.ask<CliExpectation>(a, qa, null, {
+      system: "You are Mate QA. Say what a correct program must print for a command. Answer only with JSON.",
+      required: [`Requirement:\n${a.requirement}`, `Command:\n${line}`, 'In "expected" give only the result value a correct program prints for this command (for example 5), or "" if there is no single value. Leave "stdin" empty unless the command reads text from standard input.'],
+    }, cliSchema, (text) => parseJson<CliExpectation>(text, cliSchema));
+    // A value that only repeats an argument would prove nothing.
+    const expected = args.includes(answer.expected.trim()) ? "" : answer.expected.trim();
+    return (a.state.cli[line] = { expected, stdin: answer.stdin });
+  }
+
+  private async writeTests(a: Active, qa: AgentProfile, reqs: Requirement[], analysis: Record<string, FileAnalysis>, ids: { taskId: string | null; attemptId: string | null }, testFile: string, repairing: boolean) {
+    const modules = new Map<string, string>();
+    for (const path of Object.keys(analysis).slice(0, 6)) {
+      const content = await this.read(a, qa, path, ids, "Read the names of the code to test");
+      if (content !== null) modules.set(path, content);
+    }
+    const signatures = Object.entries(analysis).flatMap(([file, info]) => info.functions.filter((f) => !f.name.startsWith("_")).map((f) => `${file}: ${f.signature}`));
+    const graceful = new Map(reqs.flatMap((r, i) => (gracefulOnly(r) ? [[i + 1, r.description] as [number, string]] : [])));
     const required = [
       `Requirement:\n${a.requirement}`,
-      `Task under test: ${task.title}`,
-      `Write at least one test for EACH numbered acceptance criterion and set "criterion" to its number:\n${numbered(task.acceptanceCriteria)}`,
-      `Already imported for you, call them directly: ${[...modules].flatMap(([path, source]) => (path.endsWith(".py") ? definedNames(source) : [])).join(", ") || "(nothing is defined)"}. Do not write imports. Tests run with the project folder as current directory.`,
+      `Write one test for EACH numbered acceptance criterion and set "criterion" to its number:\n${numbered(reqs.map((r, i) => `${r.description}${graceful.has(i + 1) ? " [handled: give only the call that triggers it]" : ""}`))}`,
+      `Already imported for you, call them directly. Do not write imports. Available:\n${signatures.join("\n") || "(no functions are defined)"}`,
     ];
-    if (repairing) required.push("Your previous test file was itself broken (undefined name or syntax error). Check every import.");
-    const source = await this.ask<string>(a, qa, task.id, { system: qa.systemPrompt, required, files }, qaTestsFormat(task.acceptanceCriteria.length), async (text) => {
-      const parsed = parseQaTests(text, task.acceptanceCriteria.length);
+    if (repairing) required.push("Your previous test file was itself broken (undefined name or syntax error). Check every name.");
+    const source = await this.ask<string>(a, qa, null, { system: qa.systemPrompt, required }, qaTestsFormat(reqs.length), async (text) => {
+      const parsed = parseQaTests(text, reqs.length);
       if (!parsed.ok) return parsed;
-      const why = qaReplyError(parsed.value, task.acceptanceCriteria.length, modules);
+      const why = qaReplyError(parsed.value, reqs.length, modules, graceful);
       if (why) return { ok: false, error: why };
-      const code = assembleTests(parsed.value, [...modules.keys()].filter((f) => /^(src\/)?[^/]+\.py$/.test(f)).map((f) => f.replace(/^src\//, "").slice(0, -3)));
+      const names = [...modules.keys()].filter((f) => /^(src\/)?[^/]+\.py$/.test(f)).map((f) => f.replace(/^src\//, "").slice(0, -3));
+      const code = assembleTests(parsed.value, names, new Set(graceful.keys()));
       const candidate = `${testFile}.candidate`;
       writeFileSync(candidate, code, { mode: 0o600 });
-      const syntax = await this.syntaxErrors(a, [candidate]);
+      const syntax = await this.testSyntax(a, candidate);
       rmSync(candidate, { force: true });
-      if (!syntax) return { ok: true, value: code };
-      const line = code.split("\n")[Number(/line (\d+)/.exec(syntax)?.[1]) - 1]?.trim() ?? "";
-      return { ok: false, error: `syntax error (${syntax.split(": ").slice(1).join(": ")}) in this line of a body: ${line}` };
+      return syntax ? { ok: false, error: `a call or expected value is not valid Python: ${syntax}` } : { ok: true, value: code };
     });
     writeFileSync(testFile, source, { mode: 0o600 });
-    const sha = sha256(source);
-    this.store.setQaSha(task.id, sha);
-    return sha;
+    a.state.qaSha = sha256(source);
+    this.saveState(a);
+  }
+
+  private async testSyntax(a: Active, file: string): Promise<string> {
+    const script = "import ast,sys\ntry: ast.parse(open(sys.argv[1]).read())\nexcept (SyntaxError,ValueError) as e: print(getattr(e,'msg',e), (getattr(e,'text','') or '').strip())";
+    const r = await this.deps.sandbox.python({ cwd: a.root, readOnly: [a.root, a.testsDir], args: ["-c", script, file], timeoutMs: a.limits.maxCommandMs, signal: a.controller.signal });
+    if (r.unavailable) throw new IsolationError(r.unavailable);
+    return r.exitCode === 0 ? r.stdout.trim() : "the syntax check failed";
   }
 
   private async runTests(a: Active, qa: AgentProfile, ids: { taskId: string | null; attemptId: string | null }): Promise<TestEvidence> {
@@ -851,49 +1047,221 @@ export class Engine {
 
   /** The tests must be exactly the ones QA wrote. */
   private verifyTests(a: Active) {
-    const expected = new Map(this.store.tasks(a.runId).flatMap((t, i) => (t.qaSha ? [[`test_t${i + 1}.py`, t.qaSha] as [string, string]] : [])));
     const found = readdirSync(a.testsDir).filter((f) => f.endsWith(".py"));
-    if (found.length !== expected.size || found.some((f) => expected.get(f) !== sha256(readFileSync(join(a.testsDir, f), "utf8")))) {
+    if (found.length !== 1 || found[0] !== "test_contract.py" || sha256(readFileSync(join(a.testsDir, found[0]), "utf8")) !== a.state.qaSha) {
       throw new Stop("failed", "qa_tests_tampered", "The QA tests changed outside the engine.");
     }
   }
 
-  /** The model's opinion only helps the developer fix things; it never decides the result. */
-  private async review(a: Active, reviewer: AgentProfile, task: TaskRow, problems: string): Promise<string> {
-    try {
-      const review = await this.ask<QaReview>(a, reviewer, task.id, { system: reviewer.systemPrompt, required: [`Acceptance criteria:\n${numbered(task.acceptanceCriteria)}`, `These tests failed:\n${problems}`, "Say what is wrong and how the implementation should be fixed."] }, qaReviewSchema, (text) => parseJson<QaReview>(text, qaReviewSchema));
-      return short(review.recommendedFix, 300);
-    } catch (e) {
-      if (e instanceof ContextOverflowError) return "";
-      throw e;
-    }
+  // ---- self-healing
+
+  private saveState(a: Active, report?: Report) {
+    if (report) a.state.requirements = report.requirements;
+    const hashes = Object.fromEntries(this.safeFiles(a).map((f) => [f, this.hashOf(a, f)]));
+    this.store.addProgress(a.runId, {
+      state: a.state,
+      hashes,
+      ...(report && { findings: report.findings.map((f) => ({ fingerprint: fingerprint(f), gate: f.gate, code: f.code, file: f.file })), syntaxErrors: report.syntaxErrors, testsPassed: report.testsPassed, testsFailed: report.testsFailed }),
+    });
   }
 
-  // ---- final regression
+  private announce(a: Active, report: Report) {
+    this.saveState(a, report);
+    const passed = Object.values(report.requirements).filter((r) => r.status === "passed").length;
+    const detail = `${passed}/${a.contract.requirements.length} requirements`;
+    if (!report.findings.length) this.emit("qa.passed", a.runId, { detail, tests: report.testsPassed }, { agentId: "mate-qa" });
+    else this.emit("qa.failed", a.runId, { detail: short(`gate ${report.findings[0].gate} ${report.findings[0].file}: ${report.findings[0].message}`, 300), requirements: detail, problems: report.findings.length }, { agentId: "mate-qa" });
+  }
 
-  private async finalValidation(a: Active) {
+  /** Validate, correct one problem, validate again, until everything passes or nothing improves. */
+  private async converge(a: Active) {
+    this.store.setRunStatus(a.runId, "validating");
+    let report = await this.validate(a, { taskId: null, attemptId: null });
+    this.announce(a, report);
     for (;;) {
-      await this.gate(a);
-      const tasks = this.store.tasks(a.runId);
-      if (tasks.some((t) => t.status !== "passed")) throw new Stop("failed", "unfinished_tasks", "Some tasks could not be scheduled or did not pass.");
-      this.store.setRunStatus(a.runId, "validating");
-      const missing = this.missingFiles(a, tasks.flatMap((t) => t.expectedFiles));
-      if (!tasks.some((t) => t.qaSha)) throw new Stop("failed", "no_tests_executed", "No test was executed, so success cannot be verified.");
-      const evidence = missing.length ? null : await this.runTests(a, agentByRole("qa"), { taskId: null, attemptId: null });
-      if (evidence) a.evidence = evidence;
-      if (evidence && evidence.exitCode === 0 && evidence.testsRun > 0 && evidence.passed > 0 && !evidence.failed && !evidence.errors && !evidence.skipped) {
-        this.emit("qa.passed", a.runId, { detail: `final regression: ${evidence.passed}/${evidence.testsRun}`, tests: evidence.testsRun }, { agentId: "mate-qa" });
-        return;
+      let next = report.findings[0];
+      if (!next) {
+        const rejected = await this.independentReview(a, report);
+        if (!rejected) break;
+        if (a.state.reviewRounds > MAX_REVIEW_ROUNDS) throw new Stop("failed", "review_rejected", rejected.message);
+        next = rejected;
       }
-      const failing = /test_t(\d+)/.exec(evidence?.problems[0]?.test ?? "");
-      const broken = missing.length ? tasks.find((t) => t.expectedFiles.some((f) => missing.includes(f))) : failing ? tasks[Number(failing[1]) - 1] : undefined;
-      const feedback = missing.length ? `Required files are missing: ${missing.join(", ")}` : `Final regression failed: ${short(evidence?.problems[0]?.detail ?? "", 600)}`;
-      this.emit("qa.failed", a.runId, { detail: short(feedback, 300) }, { agentId: "mate-qa", taskId: broken?.id ?? null });
-      if (!broken) throw new Stop("failed", "final_regression_failed", feedback);
-      this.store.setRunStatus(a.runId, "running");
-      this.store.setTaskStatus(broken.id, "retrying");
-      await this.runTask(a, broken.id, feedback);
+      report = await this.correct(a, report, next);
     }
+    // Gate 7: the final state is validated once more from the files on disk.
+    this.store.setRunStatus(a.runId, "validating");
+    const final = await this.validate(a, { taskId: null, attemptId: null });
+    this.announce(a, final);
+    const unmet = a.contract.requirements.filter((r) => final.requirements[r.id].status !== "passed");
+    if (final.findings.length || unmet.length) throw new Stop("failed", "final_regression_failed", final.findings[0]?.message ?? `Not proven: ${unmet.map((r) => r.id).join(", ")}`);
+    const rank = (t: TaskRow) => (a.order.indexOf(t.id) + 1 || a.order.length + 1);
+    for (const t of this.store.tasks(a.runId).sort((x, y) => rank(x) - rank(y))) this.close(a, t);
+  }
+
+  /** Marks a task whose work has been verified. */
+  private close(a: Active, task: TaskRow) {
+    if (task.status === "passed") return;
+    const path = { pending: ["ready", "assigned", "running", "awaiting_qa"], ready: ["assigned", "running", "awaiting_qa"], retrying: ["assigned", "running", "awaiting_qa"], assigned: ["running", "awaiting_qa"], running: ["awaiting_qa"] } as const;
+    for (const status of path[task.status as keyof typeof path] ?? []) this.store.setTaskStatus(task.id, status);
+    this.store.setTaskStatus(task.id, "passed");
+    this.emit("task.completed", a.runId, { title: task.title }, { taskId: task.id, agentId: "mate-orchestrator" });
+  }
+
+  private correctiveTask(a: Active, problem: Finding): TaskRow {
+    const key = `fix-${sha256(`${problem.code}|${problem.file}`).slice(0, 10)}`;
+    const found = () => this.store.tasks(a.runId).find((t) => t.key === key);
+    if (!found()) {
+      const reqs = a.contract.requirements.filter((r) => problem.requirementIds.includes(r.id));
+      this.store.addTasks(a.runId, [{ key, title: short(`Fix ${reqs.map((r) => r.id).join(", ") || problem.code}: ${problem.file}`, 120), description: problem.message, dependsOn: [], acceptanceCriteria: reqs.length ? reqs.map((r) => r.description) : [problem.message], expectedFiles: [problem.file] }]);
+      this.emit("task.created", a.runId, { title: found()!.title, files: [problem.file], dependsOn: [] }, { taskId: found()!.id, agentId: "mate-orchestrator" });
+    }
+    return found()!;
+  }
+
+  private async correct(a: Active, before: Report, problem: Finding): Promise<Report> {
+    const print = fingerprint(problem);
+    const stuck = (a.state.stuck[print] ??= { n: 0, history: [] });
+    const exhausted = stuck.n >= a.limits.maxAttemptsPerTask;
+    if (exhausted || a.state.corrections >= a.limits.maxCorrections) {
+      const reason = problem.code === "no_code" ? "no_tests_executed" : exhausted ? "no_progress" : "retries_exhausted";
+      a.taskId = this.correctiveTask(a, problem).id;
+      throw new Stop("failed", reason, `${problem.file} still fails after ${exhausted ? stuck.n : a.state.corrections} corrections.\n${problem.message}`);
+    }
+    const developer = this.withSpecialists(a, agentByRole("developer"));
+    let task = this.correctiveTask(a, problem);
+    this.store.setRunStatus(a.runId, "running");
+    if (task.status === "passed" || task.status === "awaiting_qa") this.store.setTaskStatus(task.id, "retrying");
+    if (task.status === "pending") this.store.setTaskStatus(task.id, "ready");
+    const attempt = this.store.startAttempt(task.id);
+    const ids = { taskId: task.id, attemptId: attempt.id };
+    a.taskId = task.id;
+    this.store.setTaskStatus(task.id, "assigned");
+    task = this.store.tasks(a.runId).find((t) => t.id === task.id)!;
+    if (attempt.n > 1) this.emit("task.retrying", a.runId, { title: task.title, attempt: attempt.n }, { ...ids, agentId: developer.id });
+    this.emit("task.assigned", a.runId, { title: task.title, attempt: attempt.n }, { ...ids, agentId: developer.id });
+    this.store.setTaskStatus(task.id, "running");
+    a.state.corrections++;
+
+    const strategy = Math.min(stuck.n, STRATEGIES.length - 1);
+    const previous = this.safeFiles(a).includes(problem.file) ? await this.read(a, developer, problem.file, ids, "Read the file to correct") : null;
+    const candidate = await this.propose(a, developer, task, problem, before, previous, strategy, stuck.history);
+    const seen = (a.state.versions[problem.file] ??= previous === null ? [] : [sha256(previous)]);
+    let outcome: string;
+    let after = before;
+    if (seen.includes(sha256(candidate))) {
+      outcome = "returned a version that was already tried";
+    } else {
+      await this.act(a, developer, "write_file", { path: problem.file, content: candidate }, ids, `Fix ${problem.file}`);
+      this.store.setTaskStatus(task.id, "awaiting_qa");
+      this.store.setRunStatus(a.runId, "validating");
+      after = await this.validate(a, ids);
+      const gain = compare(score(after), score(before));
+      const passedBefore = Object.values(before.requirements).filter((r) => r.status === "passed").length;
+      const passedAfter = Object.values(after.requirements).filter((r) => r.status === "passed").length;
+      const regressed = after.syntaxErrors > before.syntaxErrors || passedAfter < passedBefore;
+      if (regressed && previous !== null) {
+        // Keep the best known version: the worse one is remembered so it is not proposed again.
+        this.store.setRunStatus(a.runId, "running");
+        await this.act(a, developer, "write_file", { path: problem.file, content: previous }, ids, `Restore ${problem.file}: the correction made things worse`);
+        this.store.setRunStatus(a.runId, "validating");
+        after = before;
+        outcome = "made things worse and was undone";
+      } else {
+        const solved = !after.findings.some((f) => fingerprint(f) === print);
+        outcome = solved || gain > 0 ? "" : "did not fix the problem";
+      }
+    }
+    const current = this.store.tasks(a.runId).find((t) => t.id === task.id)!;
+    if (outcome) {
+      stuck.n++;
+      stuck.history.push(`${STRATEGIES[strategy]} ${outcome}`);
+      this.store.endAttempt(attempt.id, "failed", { patchHash: sha256(candidate), errorSignature: print, feedback: outcome });
+      if (current.status === "running") this.store.setTaskStatus(task.id, "awaiting_qa");
+      this.store.setTaskStatus(task.id, "retrying");
+    } else {
+      this.store.endAttempt(attempt.id, "passed", { patchHash: sha256(candidate), errorSignature: print });
+      this.close(a, current);
+    }
+    a.taskId = null;
+    this.announce(a, after);
+    return after;
+  }
+
+  /** One focused inference that returns the new content of one file. */
+  private async propose(a: Active, developer: AgentProfile, task: TaskRow, problem: Finding, report: Report, previous: string | null, strategy: number, history: string[]): Promise<string> {
+    const file = problem.file;
+    const reqs = a.contract.requirements.filter((r) => problem.requirementIds.includes(r.id));
+    const info = report.analysis[file];
+    const symbol = info?.functions.find((f) => f.name === problem.symbol) ?? null;
+    const byFunction = strategy === 1 && !!symbol && previous !== null;
+    const readme = /\.md$/i.test(file);
+    const system = readme ? DEVELOPER_PROMPTS.documentation : byFunction ? DEVELOPER_PROMPTS.function : problem.gate === 2 ? DEVELOPER_PROMPTS.syntax
+      : problem.gate === 5 || problem.code === "empty_entry_point" ? DEVELOPER_PROMPTS.cli : previous === null ? DEVELOPER_PROMPTS.implement : DEVELOPER_PROMPTS.functional;
+    const required = [
+      `Requirement:\n${reqs.length ? reqs.map((r) => `${r.id}: ${r.description}`).join("\n") : a.requirement}`,
+      `Problem in ${file}:\n${strategy >= 3 ? problem.message.split("\n").slice(0, 4).join("\n") : problem.message}`,
+    ];
+    const others = Object.entries(report.analysis).filter(([path]) => path !== file).flatMap(([path, x]) => x.functions.map((f) => `${path}: ${f.signature}`));
+    if (others.length) required.push(`Functions in other files:\n${others.slice(0, 12).join("\n")}`);
+    if (history.length) required.push(`Earlier attempts, do something different:\n${history.slice(-3).join("\n")}`);
+    if (strategy === 3) required.push("Solve only this problem, in the simplest possible way, and leave the rest as it is.");
+    if (strategy >= 4) {
+      const planner = agentByRole("planner");
+      const plan = await this.ask<Plan>(a, planner, task.id, { system: planner.systemPrompt, required: [...required, "Make ONE task whose description says, in concrete steps, a different way to solve it."] }, planSchema(1), (text) => parsePlan(text, 1));
+      required.push(`Follow this approach:\n${plan.tasks[0].description}`);
+    }
+    const files: ContextParts["files"] = [];
+    if (readme) {
+      const program = entryPoint(report.analysis, this.artifacts(a)) ?? Object.keys(report.analysis)[0];
+      if (program) files.push({ path: program, content: (await this.read(a, developer, program, { taskId: task.id, attemptId: null }, "Read the program to document")) ?? "", essential: true });
+    }
+    // A module rewrite starts clean: showing the broken version again tends to get it back.
+    if (previous !== null && !(strategy === 2 && problem.gate !== 5 && !readme)) files.push({ path: file, content: previous, essential: true });
+    required.push(byFunction ? `Write only the function ${symbol.name}.` : `Write the file ${file} now.`);
+    const content = await this.askFile(a, developer, task.id, file, { system, required, files }, 0.15 * strategy);
+    if (!byFunction) return content;
+    // Only the lines of that function are replaced.
+    const lines = previous.split("\n");
+    const indent = /^\s*/.exec(lines[symbol.start - 1])![0];
+    const body = content.trimEnd().split("\n");
+    const own = /^\s*/.exec(body[0])![0];
+    lines.splice(symbol.start - 1, symbol.end - symbol.start + 1, ...body.map((l) => (l.trim() ? indent + l.slice(own.length) : l)));
+    return lines.join("\n");
+  }
+
+  /** A second opinion once everything deterministic passes. It can ask for a fix with evidence, never waive a check. */
+  private async independentReview(a: Active, report: Report): Promise<Finding | null> {
+    const reviewer = agentByRole("reviewer");
+    const sources = new Map<string, string>();
+    for (const path of this.safeFiles(a).filter((f) => (f.endsWith(".py") && !isTestFile(f)) || /^readme\.md$/i.test(f)).slice(0, 5)) {
+      const content = await this.read(a, reviewer, path, { taskId: null, attemptId: null }, "Review the implementation");
+      if (content !== null) sources.set(path, content);
+    }
+    const review = await this.ask<Review>(a, reviewer, null, {
+      system: reviewer.systemPrompt,
+      required: [
+        `Original request:\n${a.requirement}`,
+        `Requirements and the evidence that each one passed:\n${a.contract.requirements.map((r) => `${r.id}: ${r.description} -> ${report.requirements[r.id].evidence}`).join("\n")}`,
+        `Project files: ${this.safeFiles(a).join(", ")}${a.project ? ` (template ${a.project.template})` : ""}. No open findings.`,
+      ],
+      files: [...sources].map(([path, content]) => ({ path, content })),
+    }, reviewSchema, (text) => parseJson<Review>(text, reviewSchema));
+    a.state.reviewRounds++;
+    if (review.approved) {
+      this.emit("qa.passed", a.runId, { detail: "independent review approved", tests: report.testsPassed }, { agentId: reviewer.id });
+      return null;
+    }
+    for (const rejected of review.requirements.filter((r) => r.status === "failed")) {
+      const requirement = a.contract.requirements.find((r) => r.id === rejected.id);
+      const change = review.correctiveTasks.find((t) => t.requirementId === rejected.id);
+      const quote = rejected.evidence.trim();
+      const where = quote.length >= 8 ? [...sources].find(([, content]) => content.includes(quote))?.[0] : undefined;
+      if (!requirement || !change || !where) continue;
+      this.emit("qa.failed", a.runId, { detail: short(`review ${requirement.id}: ${change.description}`, 300) }, { agentId: reviewer.id });
+      return finding({ gate: 6, code: `review_${requirement.id}`, file: where, message: `A reviewer says ${requirement.id} is not met: ${change.description}\n${rejected.reason}\nLine: ${quote}`, requirementIds: [requirement.id] });
+    }
+    // A rejection that points at nothing real cannot be acted on and does not overturn the executed checks.
+    this.emit("qa.passed", a.runId, { detail: "review raised no verifiable problem", tests: report.testsPassed }, { agentId: reviewer.id });
+    return null;
   }
 }
-

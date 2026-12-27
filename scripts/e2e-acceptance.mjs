@@ -7,18 +7,9 @@ import { join } from "node:path";
 import { LinuxSandbox } from "../src/autonomous/sandbox.ts";
 import { launch, OUT, sandboxFolders, sleep } from "./lib/app.mjs";
 import { recorder } from "./lib/gallery.mjs";
+import { independentChecks, PROMPT } from "./lib/calculator.mjs";
 
 const MODEL = process.argv[2] ?? "llama3:latest";
-const PROMPT = `Create a simple Python command-line calculator using only the Python standard library.
-
-Implement addition, subtraction, multiplication and division.
-
-Handle division by zero gracefully.
-
-Create a calculator.py file with reusable arithmetic functions and a command-line entry point.
-
-Include a README explaining how to run it.`;
-
 const rec = recorder("real-ollama-run");
 rmSync(join(OUT, "autonomous-real-runs"), { recursive: true, force: true });
 const dirs = sandboxFolders();
@@ -126,12 +117,10 @@ try {
   check("agents coordinated", ["mate-planner", "mate-developer", "mate-qa"].every((a) => agents.includes(a)), agents.join(", "));
   check("QA executed tests", (run?.summary?.testsRun ?? 0) > 0, `${run?.summary?.testsPassed ?? 0}/${run?.summary?.testsRun ?? 0}`);
   check("generated artifacts", existsSync(join(project, "calculator.py")) && existsSync(join(project, "README.md")), run?.summary?.files.join(", ") ?? "");
-  if (existsSync(join(project, "calculator.py"))) {
-    // Generated code is untrusted: check it inside the sandbox, not here.
-    const probe = `import calculator as c\nf=lambda *n: next(getattr(c,x) for x in n if hasattr(c,x))\nassert f("add")(2,3)==5 and f("subtract","sub")(10,4)==6 and f("multiply","mul")(6,7)==42 and f("divide","div")(20,4)==5\nprint("ok")`;
-    const r = await new LinuxSandbox().python({ cwd: project, readOnly: [project], args: ["-B", "-c", `import sys\nsys.path.append('.')\n${probe}`], timeoutMs: 30_000 });
-    check("independent arithmetic check", r.stdout.trim() === "ok", r.stderr.trim().split("\n").pop() ?? "");
-  }
+  // Generated code is untrusted: these checks run inside the sandbox and do not use the engine or its tests.
+  for (const [name, ok] of Object.entries(await independentChecks(new LinuxSandbox(), project))) check(`independent check: ${name}`, ok);
+  const requirements = run?.summary?.requirements ?? [];
+  check("every requirement has passing evidence", requirements.length > 0 && requirements.every((r) => r.status === "passed"), `${requirements.filter((r) => r.status === "passed").length}/${requirements.length}`);
   console.log(JSON.stringify({ model: MODEL, status: run?.status, usage: detail?.usage.total, durationMs: run?.summary?.durationMs }));
 } catch (e) {
   check("acceptance flow", false, e.message);

@@ -7,7 +7,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { assertRunTransition, assertTaskTransition } from "./machine.ts";
 import { ACTIVE_RUN_STATUSES, type AgentProfile, type EventType, type RunEvent, type RunInfo, type RunStatus, type RunSummary, type TaskStatus, type TaskView, type UsageTotals } from "./types.ts";
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const nowIso = () => new Date().toISOString();
 const ACTIVE = ACTIVE_RUN_STATUSES.map((s) => `'${s}'`).join(",");
 
@@ -40,6 +40,11 @@ const MIGRATIONS: string[] = [
     type TEXT NOT NULL, task_id TEXT, agent_id TEXT, attempt_id TEXT, at TEXT NOT NULL, data_json TEXT NOT NULL);
   CREATE TABLE ai_artifacts (run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, task_id TEXT, path TEXT NOT NULL, sha256 TEXT NOT NULL,
     bytes INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (run_id, path));
+  `,
+  `
+  CREATE TABLE ai_contracts (run_id TEXT PRIMARY KEY REFERENCES ai_runs(id) ON DELETE CASCADE, contract_json TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE TRIGGER ai_contracts_immutable BEFORE UPDATE ON ai_contracts BEGIN SELECT RAISE(ABORT, 'the requirement contract is immutable'); END;
+  CREATE TABLE ai_progress (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, at TEXT NOT NULL, data_json TEXT NOT NULL);
   `,
 ];
 
@@ -137,13 +142,31 @@ export class Store {
     this.run("UPDATE ai_runs SET active_ms = ?, summary_json = COALESCE(?, summary_json) WHERE id = ?", Math.round(activeMs), summary ? JSON.stringify(summary) : null, id);
   }
 
+  // ---- requirement contract and progress
+
+  /** Written once per run; a second write fails. */
+  saveContract(runId: string, contract: unknown) {
+    this.run("INSERT INTO ai_contracts (run_id, contract_json, created_at) VALUES (?,?,?)", runId, JSON.stringify(contract), nowIso());
+  }
+  contract<T>(runId: string): T | null {
+    const r = this.one("SELECT contract_json FROM ai_contracts WHERE run_id = ?", runId);
+    return r ? (JSON.parse(String(r.contract_json)) as T) : null;
+  }
+  addProgress(runId: string, data: unknown) {
+    this.run("INSERT INTO ai_progress (run_id, at, data_json) VALUES (?,?,?)", runId, nowIso(), JSON.stringify(data));
+  }
+  progress<T>(runId: string): T[] {
+    return this.all("SELECT data_json FROM ai_progress WHERE run_id = ? ORDER BY seq", runId).map((r) => JSON.parse(String(r.data_json)) as T);
+  }
+
   // ---- tasks and attempts
 
   addTasks(runId: string, tasks: { key: string; title: string; description: string; dependsOn: string[]; acceptanceCriteria: string[]; expectedFiles: string[] }[]) {
     this.tx(() => {
+      const base = Number(this.one("SELECT COUNT(*) AS n FROM ai_tasks WHERE run_id = ?", runId)!.n);
       tasks.forEach((t, i) =>
         this.run("INSERT INTO ai_tasks (id, run_id, task_key, position, title, description, depends_json, criteria_json, files_json, status) VALUES (?,?,?,?,?,?,?,?,?,'pending')",
-          randomUUID(), runId, t.key, i, t.title, t.description, JSON.stringify(t.dependsOn), JSON.stringify(t.acceptanceCriteria), JSON.stringify(t.expectedFiles)),
+          randomUUID(), runId, t.key, base + i, t.title, t.description, JSON.stringify(t.dependsOn), JSON.stringify(t.acceptanceCriteria), JSON.stringify(t.expectedFiles)),
       );
     });
   }

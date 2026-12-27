@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createProject } from "../src/project/initializer.ts";
-import { assembleTests, Engine, fencedContent, filesNamedIn, isTestDefect, normalizePlan, qaReplyError, requiredFiles, requirementCriteria } from "../src/autonomous/engine.ts";
+import { assembleTests, Engine, fencedContent, filesNamedIn, isTestDefect, normalizePlan, qaReplyError, requiredFiles } from "../src/autonomous/engine.ts";
 import { assertRunTransition, assertTaskTransition, graphError } from "../src/autonomous/machine.ts";
 import { OllamaProvider, ProviderError, loopbackEndpoint } from "../src/autonomous/ollama.ts";
 import { PermissionManager } from "../src/autonomous/permissions.ts";
@@ -65,10 +65,10 @@ const write = (path, content, tool = "write_file") => JSON.stringify({ status: "
 const good = "def add(a, b):\n    return a + b\n";
 const bad = (i = 0) => `def add(a, b):\n    return a - b - ${i}\n`;
 const tests = JSON.stringify({ c1: { call: "add(2, 3)", expected: "5", raises: "" } });
-const advice = JSON.stringify({ findings: [{ description: "wrong", expected: "5", actual: "-1" }], recommendedFix: "use +" });
+const approve = JSON.stringify({ approved: true, requirements: [], correctiveTasks: [] });
 
-function fake({ planner = [plan()], developer = [write("calc.py", good)], qa = [tests], review = [advice], file = ["```python\n" + good + "```"], cloud = false, delay = 0 } = {}) {
-  const calls = { planner: 0, developer: 0, qa: 0, review: 0, file: 0 };
+function fake({ planner = [plan()], developer = [write("calc.py", good)], qa = [tests], review = [approve], cli = [JSON.stringify({ expected: "", stdin: "" })], file = ["```python\n" + good + "```"], cloud = false, delay = 0 } = {}) {
+  const calls = { planner: 0, developer: 0, qa: 0, review: 0, cli: 0, file: 0 };
   const prompts = [];
   const next = (queue, key) => queue[Math.min(calls[key]++, queue.length - 1)];
   return {
@@ -83,7 +83,7 @@ function fake({ planner = [plan()], developer = [write("calc.py", good)], qa = [
       prompts.push(messages);
       if (delay) await new Promise((ok, no) => { const t = setTimeout(ok, delay); signal.addEventListener("abort", () => { clearTimeout(t); no(new Error("aborted")); }, { once: true }); });
       const p = format?.properties;
-      const content = !p ? next(file, "file") : p.projectName ? next(planner, "planner") : p.actions ? next(developer, "developer") : p.c1 ? next(qa, "qa") : next(review, "review");
+      const content = !p ? next(file, "file") : p.projectName ? next(planner, "planner") : p.actions ? next(developer, "developer") : p.c1 ? next(qa, "qa") : p.expected ? next(cli, "cli") : next(review, "review");
       return { content, doneReason: "stop", metrics: { inputTokens: 100, outputTokens: 50, promptEvalMs: 10, evalMs: 500, loadMs: null, totalMs: 600, ttftMs: 20 } };
     },
   };
@@ -125,8 +125,8 @@ await test("1 plan, implementation, independent QA and persisted evidence", asyn
   assert.equal(readFileSync(join(d.ws, "calc.py"), "utf8"), good);
   assert.deepEqual([d.run.summary.testsPassed, d.run.summary.testsRun, d.run.summary.corrections], [1, 1, 0]);
   assert.equal(d.tasks[0].status, "passed");
-  assert.equal(d.usage.total.requests, 3);
-  assert.equal(d.usage.total.totalTokens, 450);
+  assert.equal(d.usage.total.requests, 4, "plan, code, tests and review");
+  assert.equal(d.usage.total.totalTokens, 600);
   assert.equal(d.usage.total.estimatedTokens, 0);
   assert.equal(d.usage.byAgent["mate-developer"].totalTokens, 150);
   assert.ok(d.events.some((e) => e.type === "qa.passed") && d.events.at(-1).type === "run.completed");
@@ -139,35 +139,38 @@ await test("2 sequential tasks follow their dependencies", async () => {
     { id: "b", title: "Second", description: "d", dependsOn: ["a"], acceptanceCriteria: ["x"], expectedFiles: ["b.py"] },
     { id: "a", title: "First", description: "d", dependsOn: [], acceptanceCriteria: ["x"], expectedFiles: ["calc.py"] },
   ]);
-  const s = setup({ provider: fake({ planner: [two], developer: [write("calc.py", good), write("b.py", "B = 1\n")], qa: [tests, JSON.stringify({ c1: { call: "int(B)", expected: "1", raises: "" } })] }) });
+  const s = setup({ provider: fake({ planner: [two], developer: [write("calc.py", good), write("b.py", "B = 1\n")], qa: [tests] }) });
   const d = await go(s);
   assert.equal(d.run.status, "completed", d.run.summary?.detail);
   assert.deepEqual(d.events.filter((e) => e.type === "task.completed").map((e) => e.data.title), ["First", "Second"]);
-  assert.equal(d.run.summary.testsRun, 2);
+  assert.equal(d.run.summary.testsRun, 1, "one test for the single requirement of the prompt");
 });
 
-await test("3 QA failure is fed back and corrected (correction loop)", async () => {
-  const s = setup({ provider: fake({ developer: [write("calc.py", bad()), write("calc.py", good)] }) });
+await test("3 QA failure creates a corrective task and is fixed (correction loop)", async () => {
+  const s = setup({ provider: fake({ developer: [write("calc.py", bad())] }) });
   const d = await go(s);
   assert.equal(d.run.status, "completed", d.run.summary?.detail);
   assert.equal(d.run.summary.corrections, 1);
-  assert.equal(d.tasks[0].attempts, 2);
-  const order = d.events.map((e) => e.type).filter((t) => ["qa.failed", "task.retrying", "qa.passed"].includes(t));
-  assert.deepEqual(order.slice(0, 3), ["qa.failed", "task.retrying", "qa.passed"]);
-  const retry = s.provider.prompts.filter((m) => m[0].content.includes("Mate Developer"))[1][1].content;
-  assert.match(retry, /previous attempt failed/i);
-  assert.match(retry, /AssertionError/);
-  assert.match(retry, /use \+/);
+  assert.deepEqual(d.tasks.map((t) => [t.key.startsWith("fix-"), t.status, t.attempts]), [[false, "passed", 1], [true, "passed", 1]]);
+  const order = d.events.map((e) => e.type).filter((t) => ["qa.failed", "qa.passed"].includes(t));
+  assert.deepEqual(order.slice(0, 2), ["qa.failed", "qa.passed"]);
+  const repair = s.provider.prompts.find((m) => m[0].content.includes("Fix the problem"))[1].content;
+  assert.match(repair, /self\.assertEqual\(add\(2, 3\), 5\)/);
+  assert.match(repair, /AssertionError: -1 != 5/);
+  assert.match(repair, /return a - b/, "the current source is shown");
   assert.equal(s.provider.calls.qa, 1, "the tests are written once and cannot drift with the implementation");
+  const writer = s.provider.prompts.find((m) => m[0].content.includes("Mate QA"))[1].content;
+  assert.ok(writer.includes("def add(a, b)") && !writer.includes("return a"), "tests are written without seeing the function bodies");
 });
 
-await test("4 retries are exhausted without success", async () => {
-  const s = setup({ provider: fake({ developer: [write("calc.py", bad(1)), write("calc.py", bad(2)), write("calc.py", bad(3))] }) });
+await test("4 corrections are exhausted without success", async () => {
+  const s = setup({ provider: fake({ developer: [write("calc.py", bad(1))], file: [2, 3, 4, 5, 6, 7].map((i) => "```python\n" + bad(i) + "```") }) });
   const d = await go(s);
   assert.equal(d.run.status, "failed");
-  assert.ok(["no_progress", "retries_exhausted"].includes(d.run.reason), d.run.reason);
-  assert.equal(d.tasks[0].attempts, 3);
-  assert.equal(d.tasks[0].status, "failed");
+  assert.equal(d.run.reason, "no_progress");
+  assert.equal(d.tasks.at(-1).attempts, 5, "one attempt per strategy");
+  assert.equal(d.tasks.at(-1).status, "failed");
+  assert.ok(d.run.summary.requirements.some((r) => r.status === "failed"));
 });
 
 await test("code broken inside JSON is rewritten as a plain file, under the same permissions", async () => {
@@ -464,9 +467,9 @@ await test("24 zero executed tests is not success", async () => {
   assert.equal(testsSucceeded(empty), false);
   assert.equal(testsSucceeded(testEvidence({ exitCode: 0, stderr: "", report: "", timedOut: false })), false, "a process that exits without a report");
   const docs = plan([{ id: "a", title: "Docs", description: "d", dependsOn: [], acceptanceCriteria: ["c"], expectedFiles: ["README.md"] }]);
-  const d = await go(setup({ provider: fake({ planner: [docs], developer: [write("README.md", "# x\n")] }) }));
-  assert.equal(d.run.reason, "no_tests_executed");
-  const exits = await go(setup({ provider: fake({ developer: [write("calc.py", "import os\nos._exit(0)\n"), write("calc.py", "import sys\nsys.exit(0)\n"), write("calc.py", "raise SystemExit(0)\n")] }) }));
+  const d = await go(setup({ provider: fake({ planner: [docs], developer: [write("README.md", "# x\n")], file: [1, 2, 3, 4, 5, 6].map((i) => `\`\`\`\n# nothing ${i}\n\`\`\``) }) }));
+  assert.equal(d.run.reason, "no_tests_executed", d.run.summary?.detail);
+  const exits = await go(setup({ provider: fake({ developer: [write("calc.py", "import os\nos._exit(0)\n")], file: ["import sys\nsys.exit(0)\n", "raise SystemExit(0)\n"].map((c) => `\`\`\`\n${c}\`\`\``) }) }));
   assert.equal(exits.run.status, "failed", "code that exits during import cannot fake a pass");
   const c = (call, expected = "3", raises = "", criterion = 1) => ({ criterion, call, expected, raises });
   const modules = new Map([["calc.py", good]]);
@@ -481,20 +484,20 @@ await test("24 zero executed tests is not success", async () => {
 });
 
 await test("25 the developer cannot reach or change the QA tests", async () => {
-  const s = setup({ provider: fake({ developer: [write("../runs/x/qa/test_t1.py", "x = 1\n")] }) });
+  const s = setup({ provider: fake({ developer: [write("../runs/x/qa/test_t1.py", "x = 1\n")], file: ["no code"] }) });
   const d = await go(s);
   assert.equal(d.run.status, "failed");
   assert.ok(!existsSync(join(s.data, "runs", "x")));
   let tampered = false;
   const t = setup({
-    provider: fake({ developer: [write("calc.py", bad()), write("calc.py", good)] }),
+    provider: fake({ developer: [write("calc.py", bad())] }),
     choice: "allow_run",
   });
   const original = t.engine.deps.onEvent;
   t.engine.deps.onEvent = (e) => {
     if (e.type === "qa.failed" && !tampered) {
       tampered = true;
-      writeFileSync(join(t.data, "runs", e.runId, "qa", "test_t1.py"), "import unittest\n");
+      writeFileSync(join(t.data, "runs", e.runId, "qa", "test_contract.py"), "import unittest\n");
     }
     original(e);
   };
@@ -502,9 +505,10 @@ await test("25 the developer cannot reach or change the QA tests", async () => {
 });
 
 await test("26 identical corrections are detected as no progress", async () => {
-  const d = await go(setup({ provider: fake({ developer: [write("calc.py", bad())] }) }));
+  const d = await go(setup({ provider: fake({ developer: [write("calc.py", bad())], file: ["```python\n" + bad() + "```"] }) }));
   assert.equal(d.run.reason, "no_progress");
-  assert.equal(d.tasks[0].attempts, 2);
+  assert.equal(d.tasks.at(-1).attempts, 5);
+  assert.equal(d.events.filter((e) => e.type === "tool.requested" && e.data.tool === "write_file").length, 1, "a version already tried is not written again");
 });
 
 await test("27 without an isolation backend nothing is executed or generated", async () => {
@@ -568,7 +572,6 @@ await test("helpers: named files, test assembly, plan merging and test defects",
   assert.equal(merged.length, 1);
   assert.deepEqual([merged[0].expectedFiles, merged[0].acceptanceCriteria, merged[0].dependsOn], [["a.py", "README.md"], ["c-1", "c-2", "c-3"], []]);
   assert.equal(normalizePlan([t("1", ["a.py"]), t("2", ["b.py"], ["1"])]).length, 2);
-  assert.deepEqual(requirementCriteria("Create a simple tool using only the Python standard library.\nHandle division by zero gracefully.\nInclude a README explaining how to run it."), ["Handle division by zero gracefully."]);
   assert.deepEqual(requiredFiles(["calculator/", "calculator/main.py", "calculator/README.md", "calculator.py", "test_calc.py", "README.md"], "Create calculator.py and a README"), ["calculator.py", "README.md"]);
   assert.deepEqual(requiredFiles(["a.py", "pkg/b.py"], "Do something"), ["a.py", "pkg/b.py"]);
   assert.deepEqual(requiredFiles(["AGENTS.md", "docs/CLAUDE.md", "a.py"], "Do something"), ["a.py"], "protected files are never a deliverable");

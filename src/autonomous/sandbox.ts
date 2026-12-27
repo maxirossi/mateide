@@ -126,13 +126,13 @@ sys.path.append(os.path.join(workspace, "src"))
 sys.path.append(tests)
 suite = unittest.TestLoader().discover(tests, pattern="test_*.py", top_level_dir=tests)
 result = unittest.TextTestRunner(stream=sys.stderr, verbosity=2).run(suite)
-problems = [{"test": t.id(), "detail": d[-900:]} for t, d in (result.failures + result.errors)[:8]]
+problems = [{"test": t.id(), "detail": d[-900:]} for t, d in (result.failures + result.errors)[:20]]
 os.write(3, json.dumps({"run": result.testsRun, "failed": len(result.failures) + len(result.unexpectedSuccesses),
                         "errors": len(result.errors), "skipped": len(result.skipped), "problems": problems}).encode())
 `;
 
 export interface ExecResult { exitCode: number | null; stdout: string; stderr: string; report: string; timedOut: boolean; aborted: boolean; unavailable: string | null; durationMs: number }
-export interface ExecOptions { cwd: string; readOnly: string[]; args: string[]; timeoutMs: number; signal?: AbortSignal }
+export interface ExecOptions { cwd: string; readOnly: string[]; args: string[]; timeoutMs: number; signal?: AbortSignal; stdin?: string }
 
 export interface Sandbox {
   probe(): Promise<{ ok: true; detail: string } | { ok: false; error: string }>;
@@ -169,7 +169,7 @@ export class LinuxSandbox implements Sandbox {
     return new Promise((done) => {
       const child = spawn(PYTHON, ["-I", "-B", "-c", LAUNCHER, JSON.stringify(cfg), PYTHON, "-I", "-B", ...o.args], {
         env: { PATH: "/usr/bin:/bin", HOME: scratch, TMPDIR: scratch, LANG: "C.UTF-8" },
-        stdio: ["ignore", "pipe", "pipe", "pipe"],
+        stdio: ["pipe", "pipe", "pipe", "pipe"],
         detached: true, // own process group; setsid/setpgid are denied inside, so killing it reaches every descendant
       });
       const out = ["", "", ""];
@@ -193,6 +193,8 @@ export class LinuxSandbox implements Sandbox {
       if (o.signal?.aborted) onAbort();
       else o.signal?.addEventListener("abort", onAbort, { once: true });
       [1, 2, 3].forEach((fd, i) => child.stdio[fd]?.on("data", (d: Buffer) => (out[i] = (out[i] + d.toString()).slice(-MAX_OUTPUT))));
+      child.stdin?.on("error", () => { /* the program may exit without reading */ });
+      child.stdin?.end(o.stdin ?? "");
       let finished = false;
       const finish = (exitCode: number | null, spawnError: string | null) => {
         if (finished) return;

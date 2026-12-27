@@ -17,6 +17,7 @@ const en: Record<string, string> = {
   "Pide permiso: {capability}": "Permission requested: {capability}",
   "Permiso concedido: {capability}": "Permission granted: {capability}",
   "Permiso denegado: {capability}": "Permission denied: {capability}",
+  "Requisitos fijados": "Requirements fixed",
   "Validación aprobada: {detail}": "Validation passed: {detail}",
   "Validación fallida: {detail}": "Validation failed: {detail}",
   "Denegar siempre en este workspace": "Always deny for this workspace",

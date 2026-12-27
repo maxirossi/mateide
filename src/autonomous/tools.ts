@@ -49,8 +49,8 @@ const newDirCapability = (rel: unknown, ctx: ToolContext): Capability[] => {
   }
 };
 
-async function execPython(ctx: ToolContext, args: string[], readOnly: string[]) {
-  const r = await ctx.sandbox.python({ cwd: ctx.root, readOnly: [ctx.root, ...readOnly], args, timeoutMs: ctx.commandTimeoutMs, signal: ctx.signal });
+async function execPython(ctx: ToolContext, args: string[], readOnly: string[], stdin = "") {
+  const r = await ctx.sandbox.python({ cwd: ctx.root, readOnly: [ctx.root, ...readOnly], args, timeoutMs: ctx.commandTimeoutMs, signal: ctx.signal, stdin });
   if (r.unavailable) throw new IsolationError(r.unavailable);
   return r;
 }
@@ -64,7 +64,7 @@ export const TOOLS: readonly Tool[] = [
     run: (_a, ctx) => ({ output: listFiles(ctx.root).join("\n") }),
   },
   {
-    name: "read_file", description: "Read a text file of the workspace.", input: input({ path }), output: out, roles: all, timeoutMs: 5000,
+    name: "read_file", description: "Read a text file of the workspace.", input: input({ path }), output: out, roles: [...all, "reviewer"], timeoutMs: 5000,
     capability: () => ["filesystem.read"], audit: pathOnly,
     run: (a, ctx) => ({ output: readFileIn(ctx.root, a.path) }),
   },
@@ -101,12 +101,12 @@ export const TOOLS: readonly Tool[] = [
     },
   },
   {
-    name: "run_python", description: "Run a Python script of the workspace, isolated and without network.", input: input({ path, args: { type: "array", maxItems: 10, items: { type: "string", maxLength: 200 } } }, ["path"]), output: out, roles: all, timeoutMs: 30_000,
+    name: "run_python", description: "Run a Python script of the workspace, isolated and without network.", input: input({ path, args: { type: "array", maxItems: 10, items: { type: "string", maxLength: 200 } }, stdin: { type: "string", maxLength: 2000 } }, ["path"]), output: out, roles: all, timeoutMs: 30_000,
     capability: () => ["process.python"], audit: (a) => ({ path: String(a.path), args: JSON.stringify(a.args ?? []) }),
     run: async (a, ctx) => {
       const script = safePath(ctx.root, a.path);
       if (!script.endsWith(".py") || !statSync(script).isFile()) throw new Error("Only .py files can be run.");
-      const r = await execPython(ctx, [script, ...((a.args as string[] | undefined) ?? [])], []);
+      const r = await execPython(ctx, [script, ...((a.args as string[] | undefined) ?? [])], [], String(a.stdin ?? ""));
       return { success: r.exitCode === 0 && !r.timedOut, output: r.stdout, error: r.timedOut ? "timed out" : r.stderr || null, exitCode: r.exitCode };
     },
   },

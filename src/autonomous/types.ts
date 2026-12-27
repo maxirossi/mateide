@@ -59,7 +59,10 @@ export interface PermissionRecord {
 
 export interface RunLimits {
   maxTasks: number;
+  /** Correction attempts for one problem: one per strategy. */
   maxAttemptsPerTask: number;
+  /** Correction attempts in the whole run. */
+  maxCorrections: number;
   maxLlmRequests: number;
   maxToolCalls: number;
   maxRunMs: number;
@@ -67,13 +70,13 @@ export interface RunLimits {
   maxInvalidResponses: number;
   tokenBudget: number;
 }
-export const DEFAULT_LIMITS: RunLimits = { maxTasks: 8, maxAttemptsPerTask: 3, maxLlmRequests: 40, maxToolCalls: 50, maxRunMs: 30 * 60_000, maxCommandMs: 30_000, maxInvalidResponses: 3, tokenBudget: 50_000 };
+export const DEFAULT_LIMITS: RunLimits = { maxTasks: 8, maxAttemptsPerTask: 5, maxCorrections: 12, maxLlmRequests: 40, maxToolCalls: 150, maxRunMs: 30 * 60_000, maxCommandMs: 30_000, maxInvalidResponses: 3, tokenBudget: 50_000 };
 
 export interface InferenceParams { numCtx: number; numThread: number; temperature: number; numPredict: number }
 export const DEFAULT_PARAMS: InferenceParams = { numCtx: 4096, numThread: 8, temperature: 0.1, numPredict: 1536 };
 
 export type EventType =
-  | "run.created" | "run.started" | "run.paused" | "run.resumed" | "run.completed" | "run.failed" | "run.cancelled" | "run.blocked" | "run.interrupted"
+  | "run.created" | "contract.created" | "run.started" | "run.paused" | "run.resumed" | "run.completed" | "run.failed" | "run.cancelled" | "run.blocked" | "run.interrupted"
   | "agent.started" | "agent.completed"
   | "task.created" | "task.assigned" | "task.completed" | "task.failed" | "task.retrying"
   | "tool.requested" | "tool.started" | "tool.completed" | "tool.failed"
@@ -137,6 +140,7 @@ export interface RunSummary {
   tasksTotal: number;
   testsRun: number;
   testsPassed: number;
+  requirements?: { id: string; description: string; status: "pending" | "passed" | "failed" }[];
   corrections: number;
   totalTokens: number;
   durationMs: number;

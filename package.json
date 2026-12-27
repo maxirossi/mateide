@@ -25,7 +25,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "npm run test:notes && npm run test:diagrams && npm run test:database && npm run test:observe && npm run test:attention && npm run test:mission && npm run test:notifications && npm run test:decisions && npm run test:prompts && npm run test:workspaces && npm run test:zoom && npm run test:env && npm run test:release && npm run test:open && npm run test:update && npm run test:autonomous && npm run test:projects",
+    "test": "npm run test:notes && npm run test:diagrams && npm run test:database && npm run test:observe && npm run test:attention && npm run test:mission && npm run test:notifications && npm run test:decisions && npm run test:prompts && npm run test:workspaces && npm run test:zoom && npm run test:env && npm run test:release && npm run test:open && npm run test:update && npm run test:autonomous && npm run test:reliability && npm run test:projects",
     "pack": "npm run build && electron-builder --dir --publish never",
     "dist": "npm run build && electron-builder --publish never",
     "dist:linux": "npm run build && electron-builder --linux --x64 --publish never",
@@ -60,7 +60,9 @@
     "screenshots:all": "npm run build && node scripts/screenshots.mjs && node scripts/e2e-acceptance.mjs",
     "e2e:autonomous": "node scripts/e2e-autonomous.mjs",
     "dev:autonomous": "MATEIDE_AUTONOMOUS=1 electron-vite dev",
-    "release:prepare": "node scripts/release.mjs prepare"
+    "release:prepare": "node scripts/release.mjs prepare",
+    "test:reliability": "node scripts/test-reliability.mjs",
+    "e2e:reliability": "node scripts/e2e-reliability.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",

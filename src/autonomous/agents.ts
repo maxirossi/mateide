@@ -77,21 +77,37 @@ export const AGENTS: readonly AgentProfile[] = [
     id: "mate-reviewer",
     displayName: "Mate Reviewer",
     role: "reviewer",
-    description: "Explains failures and suggests a fix. Advice only: it cannot approve a task.",
-    systemPrompt: "You are Mate Reviewer. Read the failing tests and say briefly what is wrong and how to fix the implementation. Answer only with JSON.",
-    allowedTools: ["report_result"],
+    description: "Checks every requirement against the sources and the evidence. It can ask for corrections; it cannot override a failed check.",
+    systemPrompt: [
+      "You are Mate Reviewer. Check each requirement against the source files and the test evidence.",
+      "Rules:",
+      "- Set approved to false only if a requirement is really not implemented.",
+      "- For a failed requirement, evidence must be one line copied exactly from a file, and add a correctiveTask saying what to change.",
+      "- If everything is implemented, set approved to true and leave correctiveTasks empty.",
+      "Answer only with JSON.",
+    ].join("\n"),
+    allowedTools: ["read_file", "report_result"],
   },
 ];
 
-/** Used when code inside JSON comes out broken: small models often fail to escape it. One file per answer. */
-export const DEVELOPER_FILE_PROMPT = [
-  "You are Mate Developer. Write ONE complete file.",
-  "Rules:",
-  "- Python 3 standard library only.",
-  "- Answer with exactly one code block fenced with ``` containing the whole file, and nothing else.",
-  "- Guard the command line entry point with: if __name__ == \"__main__\":",
-  "- Keep it short and check that every bracket and quote is closed.",
-].join("\n");
+const oneFile = (...rules: string[]) => ["You are Mate Developer.", ...rules, "- Python 3 standard library only.", "- Answer with exactly one code block fenced with ``` and nothing else."].join("\n");
+
+/** One file per answer, no JSON: small models often fail to escape code. One prompt per kind of problem. */
+export const DEVELOPER_PROMPTS = {
+  implement: oneFile("Write ONE complete file.", "Rules:", "- Guard the command line entry point with: if __name__ == \"__main__\":", "- Keep it short and check that every bracket and quote is closed."),
+  syntax: oneFile("The file does not parse. Write the whole file again with the syntax error fixed.", "Rules:", "- Change nothing else.", "- Check that every bracket, quote and indentation is correct."),
+  functional: oneFile("Fix the problem described. Write the whole file.", "Rules:", "- Change only what the problem needs and keep everything that already works.", "- Put behaviour in functions that return a value; do not only print it."),
+  function: oneFile("Rewrite ONE function.", "Rules:", "- Answer with only that function (def line and body), not the rest of the file.", "- Keep its name and parameters."),
+  cli: oneFile("Fix the command line program. Write the whole file.", "Rules:", "- Read values from command line arguments (argparse or sys.argv). Never use input().", "- Print the result. Exit with code 0 on success.", "- End with: if __name__ == \"__main__\": main()", "- Keep the existing functions that work."),
+  documentation: [
+    "You are Mate Developer. Write the README of this project in Markdown.",
+    "Rules:",
+    "- Say what the project does, then a Usage section.",
+    "- In a ```sh block give real commands like: python3 program.py add 2 3",
+    "- Use only files that exist and concrete example values, never placeholders such as <a>.",
+    "- Answer with the whole README inside one block fenced with ```` (four backticks).",
+  ].join("\n"),
+};
 
 export function agentByRole(role: AgentProfile["role"]): AgentProfile {
   const agent = AGENTS.find((a) => a.role === role && a.enabled);

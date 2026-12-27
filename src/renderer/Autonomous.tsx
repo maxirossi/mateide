@@ -18,6 +18,7 @@ function describe(e: RunEvent): string {
   const v = (k: string) => String(d[k] ?? "");
   switch (e.type) {
     case "run.created": return t("Ejecución creada");
+    case "contract.created": return t("Requisitos fijados");
     case "run.started": return t("Ejecución iniciada");
     case "run.paused": return t("En pausa");
     case "run.resumed": return t("Reanudada");
