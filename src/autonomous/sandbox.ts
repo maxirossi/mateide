@@ -53,7 +53,7 @@ def allow(path, access):
         unavailable("cannot add a Landlock rule for " + path)
     os.close(fd)
 
-for p in ["/usr", "/lib", "/lib64", "/bin", "/etc/ld.so.cache", "/etc/localtime", "/dev/urandom", "/dev/zero"]:
+for p in ["/usr", "/lib", "/lib64", "/bin", "/etc/ld.so.cache", "/etc/localtime", "/etc/mime.types", "/dev/urandom", "/dev/zero"]:
     allow(p, RO)
 allow("/dev/null", READ_FILE | WRITE_FILE)
 for p in cfg["ro"]:
@@ -81,7 +81,7 @@ limit(resource.RLIMIT_CPU, cfg["cpu"])
 limit(resource.RLIMIT_FSIZE, 10 << 20)
 limit(resource.RLIMIT_NOFILE, 128)
 limit(resource.RLIMIT_CORE, 0)
-limit(resource.RLIMIT_NPROC, threads + 64)
+limit(resource.RLIMIT_NPROC, threads + cfg.get("threads", 64))
 
 if libc.prctl(38, ctypes.c_ulong(1), ctypes.c_ulong(0), ctypes.c_ulong(0), ctypes.c_ulong(0)) != 0:
     unavailable("cannot set no_new_privs")
@@ -132,7 +132,7 @@ os.write(3, json.dumps({"run": result.testsRun, "failed": len(result.failures) +
 `;
 
 export interface ExecResult { exitCode: number | null; stdout: string; stderr: string; report: string; timedOut: boolean; aborted: boolean; unavailable: string | null; durationMs: number }
-export interface ExecOptions { cwd: string; readOnly: string[]; args: string[]; timeoutMs: number; signal?: AbortSignal; stdin?: string }
+export interface ExecOptions { cwd: string; readOnly: string[]; args: string[]; timeoutMs: number; signal?: AbortSignal; stdin?: string; writable?: string[] }
 
 export interface Sandbox {
   probe(): Promise<{ ok: true; detail: string } | { ok: false; error: string }>;
@@ -164,7 +164,7 @@ export class LinuxSandbox implements Sandbox {
 
   private run(o: ExecOptions): Promise<ExecResult> {
     const scratch = mkdtempSync(join(tmpdir(), "mate-sbx-"));
-    const cfg = { cwd: o.cwd, ro: o.readOnly, rw: [scratch], cpu: Math.ceil(o.timeoutMs / 1000) + 1 };
+    const cfg = { cwd: o.cwd, ro: o.readOnly, rw: [scratch, ...(o.writable ?? [])], cpu: Math.ceil(o.timeoutMs / 1000) + 1 };
     const started = Date.now();
     return new Promise((done) => {
       const child = spawn(PYTHON, ["-I", "-B", "-c", LAUNCHER, JSON.stringify(cfg), PYTHON, "-I", "-B", ...o.args], {
@@ -211,6 +211,52 @@ export class LinuxSandbox implements Sandbox {
       child.on("error", (e) => finish(null, e.message));
     });
   }
+}
+
+export interface ConfinedProcess {
+  report(on: (chunk: string) => void): void;
+  stderr(on: (chunk: string) => void): void;
+  write(text: string): void;
+  closed: Promise<number | null>;
+  kill(): void;
+}
+
+/** A long-lived confined process, under the same launcher and limits as every other execution. The thread limit counts
+ * all threads of the user, so it needs room for what starts while the server runs (a browser, for instance). */
+
+export function spawnConfined(o: ExecOptions): ConfinedProcess {
+  const scratch = mkdtempSync(join(tmpdir(), "mate-sbx-"));
+  const cfg = { cwd: o.cwd, ro: o.readOnly, rw: [scratch, ...(o.writable ?? [])], cpu: Math.ceil(o.timeoutMs / 1000) + 1, threads: 2048 };
+  const child = spawn(PYTHON, ["-I", "-B", "-c", LAUNCHER, JSON.stringify(cfg), PYTHON, "-I", "-B", "-u", ...o.args], {
+    env: { PATH: "/usr/bin:/bin", HOME: scratch, TMPDIR: scratch, LANG: "C.UTF-8" },
+    stdio: ["pipe", "pipe", "pipe", "pipe"],
+    detached: true,
+  });
+  const kill = () => {
+    try {
+      if (child.pid) process.kill(-child.pid, "SIGKILL");
+    } catch {
+      /* already gone */
+    }
+  };
+  const timer = setTimeout(kill, o.timeoutMs);
+  o.signal?.addEventListener("abort", kill, { once: true });
+  child.stdout?.resume();
+  child.stdin?.on("error", () => { /* it may die first */ });
+  const closed = new Promise<number | null>((done) => {
+    child.on("close", (code) => done(code));
+    child.on("error", () => done(null));
+  }).finally(() => {
+    clearTimeout(timer);
+    rmSync(scratch, { recursive: true, force: true });
+  });
+  return {
+    report: (on) => void child.stdio[3]?.on("data", (d: Buffer) => on(d.toString())),
+    stderr: (on) => void child.stderr?.on("data", (d: Buffer) => on(d.toString())),
+    write: (text) => void child.stdin?.write(text),
+    closed,
+    kill,
+  };
 }
 
 export const harnessArgs = (testsDir: string, workspace: string): string[] => ["-c", HARNESS, testsDir, workspace];

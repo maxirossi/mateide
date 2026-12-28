@@ -1,0 +1,185 @@
+Create a complete local web application called
+MateExpenses.
+
+MateExpenses is a personal finance management application
+for users in Argentina.
+
+The application must run locally using Python 3,
+SQLite, HTML, CSS and vanilla JavaScript.
+
+All interface text must be in Argentine Spanish.
+
+Do not use external dependencies, external APIs,
+CDNs or external services.
+
+The application must work offline.
+
+TECHNICAL REQUIREMENTS
+
+- Python standard library.
+- SQLite persistent database.
+- Local HTTP server.
+- REST API returning JSON.
+- HTML5.
+- CSS3.
+- Vanilla JavaScript.
+- Responsive interface.
+- Dark theme.
+- No authentication required for this local MVP.
+- Bind only to 127.0.0.1.
+- Validate all user inputs.
+- Use parameterized SQL queries.
+- Use integer minor currency units for monetary values.
+- Avoid floating-point errors in financial calculations.
+
+FEATURE 1 — DASHBOARD
+
+Display:
+
+- Monthly income.
+- Monthly expenses.
+- Available balance.
+- Monthly budget.
+- Remaining budget.
+- Expenses by category.
+- Recent transactions.
+- Selected month and year.
+
+Provide a clear and modern visual layout.
+
+FEATURE 2 — TRANSACTIONS
+
+Allow users to:
+
+- Create transactions.
+- Edit transactions.
+- Delete transactions with confirmation.
+- List transactions.
+- Filter transactions.
+
+Each transaction must contain:
+
+- Description.
+- Amount.
+- Currency.
+- Transaction type.
+- Category.
+- Date.
+- Optional notes.
+
+Transaction types:
+
+- Income.
+- Expense.
+
+Currencies:
+
+- ARS.
+- USD.
+
+FEATURE 3 — CATEGORIES
+
+Provide default categories:
+
+- Sueldo
+- Freelance
+- Alquiler
+- Supermercado
+- Servicios
+- Tarjeta de crédito
+- Salud
+- Transporte
+- Entretenimiento
+- Otros
+
+Allow creating custom categories.
+
+Prevent deleting categories that are currently in use
+unless their transactions are safely reassigned.
+
+FEATURE 4 — CURRENCY CONVERSION
+
+Allow configuring the USD to ARS exchange rate manually.
+
+Store original transaction amounts and currencies.
+
+Display totals converted to ARS using the current
+configured rate.
+
+Clearly indicate the exchange rate used.
+
+Do not modify original transaction amounts when the
+exchange rate changes.
+
+FEATURE 5 — MONTHLY BUDGET
+
+Allow configuring a monthly expense budget.
+
+Display:
+
+- Budget amount.
+- Amount spent.
+- Remaining budget.
+- Percentage consumed.
+- Visual progress indicator.
+
+Display a warning when expenses exceed the budget.
+
+FEATURE 6 — REPORTS
+
+Provide:
+
+- Expenses grouped by category.
+- Income versus expenses.
+- Monthly transaction summary.
+- Simple charts using native browser capabilities.
+- CSV export.
+
+FEATURE 7 — DATABASE
+
+The application must automatically initialize its
+SQLite database on first execution.
+
+Data must persist after restarting the application.
+
+Include database initialization and schema versioning.
+
+FEATURE 8 — USER EXPERIENCE
+
+Design a clean, modern financial dashboard.
+
+Use:
+
+- Dark background.
+- Green accents for income.
+- Red accents for expenses.
+- Blue or cyan accents for primary actions.
+- Clear typography.
+- Summary cards.
+- Accessible forms.
+- Empty states.
+- Error messages.
+- Confirmation dialogs.
+- Responsive navigation.
+
+The interface should work on desktop and mobile.
+
+FEATURE 9 — DOCUMENTATION
+
+Include a README.md in Spanish explaining:
+
+- Application purpose.
+- Requirements.
+- How to start the application.
+- How to access the interface.
+- How to run tests.
+- Database location.
+- How to back up the database.
+
+The application must start with:
+
+python3 app.py
+
+Default address:
+
+http://127.0.0.1:8080

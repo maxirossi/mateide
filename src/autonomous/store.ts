@@ -7,7 +7,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { assertRunTransition, assertTaskTransition } from "./machine.ts";
 import { ACTIVE_RUN_STATUSES, type AgentProfile, type EventType, type RunEvent, type RunInfo, type RunStatus, type RunSummary, type TaskStatus, type TaskView, type UsageTotals } from "./types.ts";
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const nowIso = () => new Date().toISOString();
 const ACTIVE = ACTIVE_RUN_STATUSES.map((s) => `'${s}'`).join(",");
 
@@ -46,6 +46,14 @@ const MIGRATIONS: string[] = [
   CREATE TRIGGER ai_contracts_immutable BEFORE UPDATE ON ai_contracts BEGIN SELECT RAISE(ABORT, 'the requirement contract is immutable'); END;
   CREATE TABLE ai_progress (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, at TEXT NOT NULL, data_json TEXT NOT NULL);
   `,
+  `
+  CREATE TABLE ai_memory (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, workspace_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL, category TEXT NOT NULL, context TEXT NOT NULL, agent_id TEXT NOT NULL, strategy TEXT NOT NULL, outcome TEXT NOT NULL,
+    resolved INTEGER NOT NULL, change_sha TEXT, attempt INTEGER NOT NULL, requirements_json TEXT NOT NULL, evidence TEXT NOT NULL, at TEXT NOT NULL);
+  CREATE INDEX ai_memory_lookup ON ai_memory (workspace_id, fingerprint);
+  CREATE TABLE ai_checkpoints (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, at TEXT NOT NULL,
+    reason TEXT NOT NULL, score_json TEXT NOT NULL, files_json TEXT NOT NULL);
+  `,
 ];
 
 export interface RunRow extends RunInfo { workspaceId: string; paramsJson: string; activeMs: number }
@@ -56,6 +64,12 @@ export interface UsageRecord {
   inputTokens: number | null; outputTokens: number | null; estimatedInput: number; estimatedOutput: number;
   promptEvalMs: number | null; evalMs: number | null; loadMs: number | null; totalMs: number | null; ttftMs: number | null;
 }
+
+export interface MemoryEntry {
+  runId: string; workspaceId: string; fingerprint: string; category: string; context: string; agentId: string; strategy: string; outcome: string;
+  resolved: boolean; changeSha: string | null; attempt: number; requirements: string[]; evidence: string;
+}
+export interface Checkpoint { at: string; reason: string; score: number[]; files: Record<string, string> }
 
 type Row = Record<string, SQLInputValue>;
 const s = (v: SQLInputValue) => (v === null || v === undefined ? null : String(v));
@@ -157,6 +171,25 @@ export class Store {
   }
   progress<T>(runId: string): T[] {
     return this.all("SELECT data_json FROM ai_progress WHERE run_id = ? ORDER BY seq", runId).map((r) => JSON.parse(String(r.data_json)) as T);
+  }
+
+  // ---- error memory and checkpoints (per project folder; nothing crosses folders)
+
+  remember(m: MemoryEntry) {
+    this.run("INSERT INTO ai_memory (run_id, workspace_id, fingerprint, category, context, agent_id, strategy, outcome, resolved, change_sha, attempt, requirements_json, evidence, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      m.runId, m.workspaceId, m.fingerprint, m.category, m.context.slice(0, 600), m.agentId, m.strategy, m.outcome, m.resolved ? 1 : 0, m.changeSha, m.attempt, JSON.stringify(m.requirements), m.evidence.slice(0, 600), nowIso());
+  }
+  recall(workspaceId: string, fingerprint: string): MemoryEntry[] {
+    return this.all("SELECT * FROM ai_memory WHERE workspace_id = ? AND fingerprint = ? ORDER BY id", workspaceId, fingerprint).map((r) => ({
+      runId: String(r.run_id), workspaceId: String(r.workspace_id), fingerprint: String(r.fingerprint), category: String(r.category), context: String(r.context), agentId: String(r.agent_id),
+      strategy: String(r.strategy), outcome: String(r.outcome), resolved: !!Number(r.resolved), changeSha: s(r.change_sha), attempt: Number(r.attempt), requirements: JSON.parse(String(r.requirements_json)) as string[], evidence: String(r.evidence),
+    }));
+  }
+  saveCheckpoint(runId: string, reason: string, score: number[], files: Record<string, string>) {
+    this.run("INSERT INTO ai_checkpoints (run_id, at, reason, score_json, files_json) VALUES (?,?,?,?,?)", runId, nowIso(), reason, JSON.stringify(score), JSON.stringify(files));
+  }
+  checkpoints(runId: string): Checkpoint[] {
+    return this.all("SELECT * FROM ai_checkpoints WHERE run_id = ? ORDER BY seq", runId).map((r) => ({ at: String(r.at), reason: String(r.reason), score: JSON.parse(String(r.score_json)) as number[], files: JSON.parse(String(r.files_json)) as Record<string, string> }));
   }
 
   // ---- tasks and attempts

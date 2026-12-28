@@ -25,6 +25,7 @@ const api: MateApi = {
   aiActive: () => ipcRenderer.invoke("ai:active"),
   aiPermissions: () => ipcRenderer.invoke("ai:permissions"),
   aiRevoke: (id) => ipcRenderer.invoke("ai:revoke", id),
+  aiRestore: (runId) => ipcRenderer.invoke("ai:restore", runId),
   aiOpen: (runId) => ipcRenderer.invoke("ai:open", runId),
   onAiEvent: (cb) => {
     const h = (_e: unknown, ev: Parameters<typeof cb>[0]) => cb(ev);

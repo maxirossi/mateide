@@ -12,7 +12,9 @@ export interface AgentProfile {
   id: AgentId | (string & {});
   displayName: string;
   description: string;
-  role: "orchestrator" | "planner" | "developer" | "qa" | "reviewer";
+  role: "orchestrator" | "planner" | "developer" | "qa" | "debugger" | "reviewer" | "architect" | "validator"
+    | "analyst" | "refinement" | "steward" | "backend" | "frontend" | "database" | "integration" | "contract-auditor" | "test-orchestrator"
+    | "tester" | "e2e-tester" | "interaction-tester" | "pre-merge-gate" | "devops" | "observability" | "security" | "documentation";
   systemPrompt: string;
   provider: "ollama";
   /** null = the model chosen for the run. */
@@ -63,6 +65,10 @@ export interface RunLimits {
   maxAttemptsPerTask: number;
   /** Correction attempts in the whole run. */
   maxCorrections: number;
+  /** Corrections in a row, over any problem, that changed nothing for the better. */
+  maxStalledCorrections: number;
+  /** Time without a functional improvement after which corrections stop (with at least three of them failed). */
+  maxNoProgressMs: number;
   maxLlmRequests: number;
   maxToolCalls: number;
   maxRunMs: number;
@@ -70,18 +76,18 @@ export interface RunLimits {
   maxInvalidResponses: number;
   tokenBudget: number;
 }
-export const DEFAULT_LIMITS: RunLimits = { maxTasks: 8, maxAttemptsPerTask: 5, maxCorrections: 12, maxLlmRequests: 40, maxToolCalls: 150, maxRunMs: 30 * 60_000, maxCommandMs: 30_000, maxInvalidResponses: 3, tokenBudget: 50_000 };
+export const DEFAULT_LIMITS: RunLimits = { maxTasks: 8, maxAttemptsPerTask: 5, maxCorrections: 12, maxStalledCorrections: 12, maxNoProgressMs: 20 * 60_000, maxLlmRequests: 40, maxToolCalls: 150, maxRunMs: 30 * 60_000, maxCommandMs: 30_000, maxInvalidResponses: 3, tokenBudget: 50_000 };
 
 export interface InferenceParams { numCtx: number; numThread: number; temperature: number; numPredict: number }
-export const DEFAULT_PARAMS: InferenceParams = { numCtx: 4096, numThread: 8, temperature: 0.1, numPredict: 1536 };
+export const DEFAULT_PARAMS: InferenceParams = { numCtx: 4096, numThread: 4, temperature: 0.1, numPredict: 1536 };
 
 export type EventType =
-  | "run.created" | "contract.created" | "run.started" | "run.paused" | "run.resumed" | "run.completed" | "run.failed" | "run.cancelled" | "run.blocked" | "run.interrupted"
+  | "run.created" | "contract.created" | "agent.selected" | "checkpoint.saved" | "checkpoint.restored" | "run.started" | "run.paused" | "run.resumed" | "run.completed" | "run.failed" | "run.cancelled" | "run.blocked" | "run.interrupted"
   | "agent.started" | "agent.completed"
   | "task.created" | "task.assigned" | "task.completed" | "task.failed" | "task.retrying"
   | "tool.requested" | "tool.started" | "tool.completed" | "tool.failed"
   | "permission.requested" | "permission.granted" | "permission.denied"
-  | "qa.passed" | "qa.failed" | "usage.updated";
+  | "qa.passed" | "qa.failed" | "diagnosis.routed" | "progress.fingerprint" | "contract.shared" | "phase.passed" | "phase.failed" | "environment.checked" | "thermal.sample" | "thermal.warning" | "thermal.throttled" | "thermal.paused" | "thermal.resumed" | "thermal.critical" | "failure.classified" | "validator.verdict" | "expectation.rejected" | "test.regenerated" | "usage.updated";
 
 export interface RunEvent {
   eventId: string;
@@ -119,6 +125,11 @@ export interface TaskView {
   attempts: number;
 }
 
+export interface LiveState {
+  task: string | null; iteration: number; strategy: string | null; requirementsPassed: number; requirementsTotal: number; testsPassed: number; testsFailed: number;
+  corrections: number; remainingRequests: number; remainingTokens: number; elapsedMs: number; tokens: number; lastError: string | null; lastCheckpoint: string | null;
+}
+
 export interface UsageTotals {
   requests: number;
   inputTokens: number;
@@ -140,7 +151,7 @@ export interface RunSummary {
   tasksTotal: number;
   testsRun: number;
   testsPassed: number;
-  requirements?: { id: string; description: string; status: "pending" | "passed" | "failed" }[];
+  requirements?: { id: string; description: string; status: "pending" | "passed" | "failed" | "unresolved" }[];
   corrections: number;
   totalTokens: number;
   durationMs: number;
@@ -165,6 +176,7 @@ export interface RunDetail {
   tasks: TaskView[];
   events: RunEvent[];
   usage: { total: UsageTotals; byAgent: Record<string, UsageTotals>; byTask: Record<string, UsageTotals> };
+  live?: LiveState | null;
   pending: PermissionRequest | null;
   tokenBudget: number;
 }

@@ -4,6 +4,7 @@ import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from "el
 import { join } from "node:path";
 import { Engine } from "../autonomous/engine.ts";
 import { OllamaProvider } from "../autonomous/ollama.ts";
+import { systemThermal } from "../autonomous/thermal.ts";
 import { LinuxSandbox } from "../autonomous/sandbox.ts";
 import { Store } from "../autonomous/store.ts";
 import { projectRegistry } from "./projects";
@@ -25,6 +26,7 @@ function getEngine(): Engine {
     store: new Store(join(data, "ai.sqlite")),
     provider: provider(),
     sandbox,
+    thermal: systemThermal(),
     dataDir: data,
     projects: (root) => projectRegistry().get(root),
     forbidden: [app.getPath("userData"), app.getAppPath(), process.resourcesPath],
@@ -87,6 +89,7 @@ export function registerAutonomous(host: AutonomousHost): void {
   handle("ai:runs", () => getEngine().store.listRuns().map(({ workspaceId: _w, paramsJson: _p, activeMs: _a, ...run }) => run));
   handle("ai:active", () => getEngine().activeRunId);
   handle("ai:permissions", () => getEngine().permissions.list());
+  handle("ai:restore", (_e, id) => getEngine().restore(text(id, 40)));
   handle("ai:revoke", (_e, id) => getEngine().permissions.revoke(text(id, 40)));
   handle("ai:open", (_e, id) => {
     const run = getEngine().store.getRun(text(id, 40));

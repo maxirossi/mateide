@@ -124,13 +124,41 @@ check("divide_by_zero", zero)
   const readme = existsSync(join(root, "README.md")) ? readFileSync(join(root, "README.md"), "utf8") : "";
   results.readme_specific = /calculator\.py/.test(readme) && !readme.includes("python3 src/main.py --help");
   // The command line is whatever the README documents.
-  const command = /python3?\s+(?:\.\/)?calculator\.py[ \t]+([^\n`#]+)/.exec(readme);
+  // A usage line with <placeholders> is not a command anyone can run.
+  const usable = readme.split("\n").filter((line) => !/calculator\.py.*(<[\w ]+>|\[[\w ]+\])/.test(line)).join("\n");
+  const command = /python3?\s+(?:\.\/)?calculator\.py[ \t]+([^\n`#]+)/.exec(usable);
   let cli = false;
   if (command) {
     const r = await run(["calculator.py", ...command[1].trim().split(/\s+/).map((x) => x.replace(/^["']|["']$/g, ""))]);
     cli = r.exitCode === 0 && !!r.stdout.trim() && !/Traceback/.test(r.stderr);
   }
   results.cli_documented_command = cli;
+  // Same command shape with other values: the printed result must be right, not merely present.
+  let correct = false;
+  const shape = /python3?\s+(?:\.\/)?calculator\.py[ \t]+([^\n`#]+)/.exec(usable)?.[1].trim().split(/\s+/) ?? [];
+  const numeric = shape.map((w, i) => [w, i]).filter(([w]) => /^-?\d+(\.\d+)?$/.test(w)).map(([, i]) => i);
+  const op = shape.find((w) => /^(add|sum|\+|subtract|sub|multiply|mul|divide|div)/i.test(w)) ?? "";
+  if (numeric.length === 2 && op) {
+    // Every operation, written the way this program writes them. One it accepts and gets wrong fails the check.
+    const families = [["add", "sum", "+"], ["subtract", "sub", "-"], ["multiply", "mul", "*"], ["divide", "div", "/"]];
+    const wants = [11, 7, 18, 4.5];
+    const symbol = !/^[a-z]/i.test(op);
+    const outcomes = [];
+    for (const [i, family] of families.entries()) {
+      let outcome = null;
+      for (const token of family.filter((x) => symbol === !/^[a-z]/i.test(x))) {
+        const args = shape.map((w) => (w === op ? token : w));
+        [args[numeric[0]], args[numeric[1]]] = ["9", "2"];
+        const r = await run(["calculator.py", ...args]);
+        if (r.exitCode !== 0 || !r.stdout.trim()) continue;
+        outcome = (r.stdout.match(/-?\d+(\.\d+)?/g) ?? []).some((x) => Math.abs(Number(x) - wants[i]) < 1e-9);
+        break;
+      }
+      outcomes.push(outcome);
+    }
+    correct = outcomes.every((x) => x !== false) && outcomes.some(Boolean);
+  }
+  results.cli_correct_result = correct;
   const entry = /if __name__ == .__main__.:\s*\n\s+(?!pass\b)\S/.test(existsSync(join(root, "calculator.py")) ? readFileSync(join(root, "calculator.py"), "utf8") : "");
   results.entry_point = entry;
   return results;

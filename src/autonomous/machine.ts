@@ -6,7 +6,7 @@ const RUN: Record<RunStatus, RunStatus[]> = {
   planning: ["running", "waiting_permission", "paused", "failed", "blocked", "cancelled", "interrupted"],
   running: ["waiting_permission", "paused", "validating", "failed", "blocked", "cancelled", "interrupted"],
   waiting_permission: ["planning", "running", "validating", "failed", "blocked", "cancelled", "interrupted"],
-  paused: ["planning", "running", "validating", "failed", "cancelled", "interrupted"],
+  paused: ["planning", "running", "validating", "failed", "blocked", "cancelled", "interrupted"],
   validating: ["completed", "running", "waiting_permission", "paused", "failed", "blocked", "cancelled", "interrupted"],
   completed: [],
   failed: [],

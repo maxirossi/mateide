@@ -67,6 +67,7 @@ const bad = (i = 0) => `def add(a, b):\n    return a - b - ${i}\n`;
 const tests = JSON.stringify({ c1: { call: "add(2, 3)", expected: "5", raises: "" } });
 const approve = JSON.stringify({ approved: true, requirements: [], correctiveTasks: [] });
 
+const diagnosis = JSON.stringify({ cause: "wrong operator", instructions: "use + in add", check: "add(2, 3) is 5" });
 function fake({ planner = [plan()], developer = [write("calc.py", good)], qa = [tests], review = [approve], cli = [JSON.stringify({ expected: "", stdin: "" })], file = ["```python\n" + good + "```"], cloud = false, delay = 0 } = {}) {
   const calls = { planner: 0, developer: 0, qa: 0, review: 0, cli: 0, file: 0 };
   const prompts = [];
@@ -83,7 +84,7 @@ function fake({ planner = [plan()], developer = [write("calc.py", good)], qa = [
       prompts.push(messages);
       if (delay) await new Promise((ok, no) => { const t = setTimeout(ok, delay); signal.addEventListener("abort", () => { clearTimeout(t); no(new Error("aborted")); }, { once: true }); });
       const p = format?.properties;
-      const content = !p ? next(file, "file") : p.projectName ? next(planner, "planner") : p.actions ? next(developer, "developer") : p.c1 ? next(qa, "qa") : p.expected ? next(cli, "cli") : next(review, "review");
+      const content = !p ? next(file, "file") : p.cause ? diagnosis : p.projectName ? next(planner, "planner") : p.actions ? next(developer, "developer") : p.c1 ? next(qa, "qa") : p.expected ? next(cli, "cli") : next(review, "review");
       return { content, doneReason: "stop", metrics: { inputTokens: 100, outputTokens: 50, promptEvalMs: 10, evalMs: 500, loadMs: null, totalMs: 600, ttftMs: 20 } };
     },
   };
@@ -166,10 +167,10 @@ await test("3 QA failure creates a corrective task and is fixed (correction loop
 await test("4 corrections are exhausted without success", async () => {
   const s = setup({ provider: fake({ developer: [write("calc.py", bad(1))], file: [2, 3, 4, 5, 6, 7].map((i) => "```python\n" + bad(i) + "```") }) });
   const d = await go(s);
-  assert.equal(d.run.status, "failed");
-  assert.equal(d.run.reason, "no_progress");
+  assert.equal(d.run.status, "blocked");
+  assert.equal(d.run.reason, "blocked_no_progress");
   assert.equal(d.tasks.at(-1).attempts, 5, "one attempt per strategy");
-  assert.equal(d.tasks.at(-1).status, "failed");
+  assert.equal(d.tasks.at(-1).status, "blocked");
   assert.ok(d.run.summary.requirements.some((r) => r.status === "failed"));
 });
 
@@ -506,7 +507,7 @@ await test("25 the developer cannot reach or change the QA tests", async () => {
 
 await test("26 identical corrections are detected as no progress", async () => {
   const d = await go(setup({ provider: fake({ developer: [write("calc.py", bad())], file: ["```python\n" + bad() + "```"] }) }));
-  assert.equal(d.run.reason, "no_progress");
+  assert.equal(d.run.reason, "blocked_no_progress");
   assert.equal(d.tasks.at(-1).attempts, 5);
   assert.equal(d.events.filter((e) => e.type === "tool.requested" && e.data.tool === "write_file").length, 1, "a version already tried is not written again");
 });

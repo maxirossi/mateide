@@ -1,0 +1,22 @@
+Create a small local web application called MateNotes for personal notes, using Python 3 standard library, SQLite, HTML, CSS and vanilla JavaScript, served by a local HTTP server.
+
+All interface text must be in Spanish. No frameworks, no external services, no authentication.
+
+TECHNICAL REQUIREMENTS
+Start with python3 app.py and listen on 127.0.0.1:8080. Serve the page at / and the files under /static/. Use parameterized SQL.
+
+FEATURE 1 — NOTES API
+GET /api/notes returns a JSON list of objects with the fields id and text.
+POST /api/notes with {"text": "..."} creates a note and returns it. An empty text is rejected with status 400.
+DELETE /api/notes/{id} deletes that note. An unknown id answers 404.
+
+FEATURE 2 — PERSISTENCE
+Notes are stored in SQLite and are still there after restarting the application.
+
+FEATURE 3 — PAGE
+The page lists the notes, creates a note with a form and deletes a note with a button.
+
+FEATURE 4 — DOCUMENTATION
+Include a README.md in Spanish explaining how to start it and the address to open.
+
+Do not add any other functionality.

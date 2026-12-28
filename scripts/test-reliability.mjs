@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildContract, coverageGaps } from "../src/autonomous/contract.ts";
 import { Engine } from "../src/autonomous/engine.ts";
-import { documentedCommands, executionProblem } from "../src/autonomous/gates.ts";
+import { documentedCommands, executionProblem, verifiedResult } from "../src/autonomous/gates.ts";
 import { LinuxSandbox } from "../src/autonomous/sandbox.ts";
 import { Store } from "../src/autonomous/store.ts";
 import { calculatorProject, GOOD, independentChecks, PROMPT, README, SCENARIOS } from "./lib/calculator.mjs";
@@ -42,6 +42,7 @@ const qaCases = JSON.stringify({
 const approve = JSON.stringify({ approved: true, requirements: [], correctiveTasks: [] });
 const writes = (files) => JSON.stringify({ status: "action_required", summary: "done", actions: Object.entries(files).map(([path, content]) => ({ tool: "write_file", arguments: { path, content } })) });
 
+const diagnosis = JSON.stringify({ cause: "wrong operator", instructions: "use + in add", check: "add(2, 3) is 5" });
 function fake({ developer = [writes({ "calculator.py": GOOD, "README.md": README })], file = [], review = [approve], cli = [JSON.stringify({ expected: "5", stdin: "" })], onFile } = {}) {
   const calls = { planner: 0, developer: 0, qa: 0, cli: 0, review: 0, file: 0 };
   const prompts = [];
@@ -60,7 +61,9 @@ function fake({ developer = [writes({ "calculator.py": GOOD, "README.md": README
       if (!p) {
         onFile?.();
         content = next(file.length ? file : [fenced(messages[0].content.includes("README") ? README : GOOD)], "file");
-      } else content = p.projectName ? (calls.planner++, plan) : p.actions ? next(developer, "developer") : p.c1 ? next([qaCases], "qa") : p.expected ? next(cli, "cli") : next(review, "review");
+      } else if (p.classification) content = JSON.stringify({ classification: "IMPLEMENTATION_ERROR", confidence: 0.9, requirementId: "r", evidence: "the request asks for it", recommendedAction: "FIX_IMPLEMENTATION" });
+      else if (p.cause) content = diagnosis;
+      else content = p.projectName ? (calls.planner++, plan) : p.actions ? next(developer, "developer") : p.c1 ? next([qaCases], "qa") : p.expected ? next(cli, "cli") : next(review, "review");
       return { content, doneReason: "stop", metrics: { inputTokens: 100, outputTokens: 50, promptEvalMs: 10, evalMs: 500, loadMs: null, totalMs: 600, ttftMs: 20 } };
     },
   };
@@ -131,7 +134,7 @@ await test("a complete first attempt passes every requirement with evidence", as
 await test("the false positive of milestone 0.1 (empty CLI, no README) is not success", async () => {
   const empty = SCENARIOS.D.code;
   const d = await run({ provider: fake({ developer: [writes({ "calculator.py": empty, "README.md": "# calculator\n\nA new project.\n" })], file: [fenced(empty)] }) });
-  assert.equal(d.run.status, "failed");
+  assert.equal(d.run.status, "blocked");
   assert.equal(status(d)["REQ-001"], "failed");
   assert.equal(status(d)["REQ-009"] === "passed", false);
   assert.equal(d.run.summary.testsPassed, 5, "functions alone pass, and that is not enough");
@@ -182,9 +185,15 @@ await test("strategies escalate: the second attempt rewrites only the function",
 
 await test("superficial changes are not progress and the run stops", async () => {
   const d = await run({ scenario: SCENARIOS.A, provider: fake({ file: [1, 2, 3, 4, 5, 6, 7].map((i) => fenced(`${SCENARIOS.A.code}# try ${i}\n`)) }) });
-  assert.equal(d.run.status, "failed");
-  assert.equal(d.run.reason, "no_progress");
+  assert.equal(d.run.status, "blocked");
+  assert.equal(d.run.reason, "blocked_no_progress");
   assert.equal(d.run.summary.corrections, 5);
+});
+
+await test("corrections that improve nothing end the run even with attempts left", async () => {
+  const d = await run({ scenario: SCENARIOS.A, limits: { maxStalledCorrections: 3 }, provider: fake({ file: [1, 2, 3, 4, 5].map((i) => fenced(`${SCENARIOS.A.code}# try ${i}\n`)) }) });
+  assert.equal(d.run.reason, "blocked_no_progress");
+  assert.equal(d.run.summary.corrections, 3);
 });
 
 await test("a file changed by someone else during the run is not overwritten", async () => {
@@ -204,7 +213,7 @@ await test("a file changed by someone else during the run is not overwritten", a
 
 await test("a reviewer cannot approve what a gate rejects", async () => {
   const d = await run({ scenario: SCENARIOS.A, provider: fake({ file: [fenced(SCENARIOS.A.code)] }) });
-  assert.equal(d.run.status, "failed");
+  assert.equal(d.run.status, "blocked");
   assert.equal(d.provider.calls.review, 0, "it is not even asked while a check fails");
 });
 
@@ -228,6 +237,84 @@ await test("a rejection that keeps coming with evidence fails the run", async ()
 await test("a rejection that quotes nothing real does not overturn the executed checks", async () => {
   const d = await run({ provider: fake({ review: [reject("this line does not exist anywhere")] }) });
   assert.equal(d.run.status, "completed", d.run.summary?.detail);
+});
+
+// ---- milestone 0.3
+
+await test("expected command output comes only from passing tests", () => {
+  const passing = [{ call: "add(2, 3)", expected: "5" }];
+  assert.equal(verifiedResult(["add", "2", "3"], passing), "5");
+  assert.equal(verifiedResult(["add", "2.0", "3"], passing), "5");
+  assert.equal(verifiedResult(["add", "4", "4"], passing), null, "nothing is assumed for values no test has checked");
+  assert.equal(verifiedResult(["subtract", "2", "3"], passing), null);
+});
+
+await test("a program that alters the result on the command line is caught", async () => {
+  const corrupted = GOOD.replace("print(operations[args.operation](args.a, args.b))", 'r = operations[args.operation](args.a, args.b)\n    print(f"Yeah, it\'s {r + 1}!" if not isinstance(r, str) else r)');
+  const d = await run({ scenario: { code: corrupted, readme: README } });
+  assert.match(failing(d)[0], /gate 5 calculator\.py/);
+  assert.equal(d.run.status, "completed", d.run.summary?.detail);
+  await allChecks(d);
+});
+
+await test("a README that runs the template placeholder is rejected", async () => {
+  const d = await run({ scenario: { code: GOOD, readme: README.replaceAll("python3 calculator.py", "python3 src/main.py") } });
+  assert.match(failing(d)[0], /template placeholder.*calculator\.py/);
+  assert.equal(d.run.status, "completed", d.run.summary?.detail);
+});
+
+await test("a program may write its data while being validated; the project is not touched", async () => {
+  const saving = GOOD.replace("    args = parser.parse_args()\n", '    args = parser.parse_args()\n    with open("history.log", "a") as f:\n        f.write(args.operation)\n');
+  const d = await run({ provider: fake({ developer: [writes({ "calculator.py": saving, "README.md": README })] }) });
+  assert.equal(d.run.status, "completed", d.run.summary?.detail);
+  assert.ok(!existsSync(join(d.root, "history.log")));
+  assert.ok(!buildContract("Store tasks in a file named todo.json. Create todo.py.").requirements.some((r) => r.expectedArtifacts.includes("todo.json")));
+});
+
+await test("the debugger steps in after a failed correction, and the memory records both attempts", async () => {
+  const d = await run({ scenario: SCENARIOS.A, provider: fake({ file: [fenced(`${SCENARIOS.A.code}# no change in behaviour\n`), "```python\ndef add(a, b):\n    return a + b\n```"] }) });
+  assert.equal(d.run.status, "completed", d.run.summary?.detail);
+  const selected = d.events.filter((e) => e.type === "agent.selected").map((e) => e.data.agent);
+  assert.deepEqual(selected, ["mate-developer", "mate-debugger"]);
+  assert.match(d.provider.prompts.filter((m) => m[0].content.includes("Mate Developer")).at(-1)[1].content, /A debugger analysed it/);
+  const wsId = d.store.getRun(d.runId).workspaceId;
+  const print = d.store.db.prepare("SELECT fingerprint FROM ai_memory").get().fingerprint;
+  assert.deepEqual(d.store.recall(wsId, print).map((m) => m.resolved), [false, true]);
+  assert.deepEqual(d.store.recall("another-project", print), []);
+});
+
+await test("a regression goes back to the best checkpoint, which can also be restored later", async () => {
+  const data = await run({ scenario: SCENARIOS.A, provider: fake({ file: [fenced(SCENARIOS.C.code), fenced(GOOD)] }) });
+  assert.ok(data.events.some((e) => e.type === "checkpoint.restored"));
+  const points = data.store.checkpoints(data.runId);
+  assert.ok(points.length >= 2);
+  assert.equal(points.at(-1).files["calculator.py"], GOOD);
+  assert.equal(data.live.requirementsPassed, 10);
+});
+
+await test("restoring a checkpoint never overwrites later changes", async () => {
+  const data = folder();
+  const ws = folder();
+  const engine = new Engine({ store: new Store(join(data, "ai.sqlite")), provider: fake(), sandbox, dataDir: data, home: join(tmp, "home"), onEvent: (e) => e.type === "permission.requested" && setImmediate(() => engine.decide(e.data.requestId, "allow_run")) });
+  const { runId } = engine.start({ prompt: PROMPT, workspace: ws, model: "m" });
+  await engine.wait();
+  rmSync(join(ws, "calculator.py"));
+  assert.deepEqual(engine.restore(runId), { ok: true, files: ["calculator.py"] });
+  writeFileSync(join(ws, "calculator.py"), "# mine\n");
+  assert.match(engine.restore(runId).error, /not overwritten/);
+});
+
+await test("a command written in the request must run, in order, with persisted data", async () => {
+  const prompt = 'Create a todo.py file. Tasks are stored in todo.json.\nThe command `python3 todo.py add "milk"` creates a task.\nThe command `python3 todo.py done 1` completes a task.';
+  assert.deepEqual(buildContract(prompt).requirements.filter((r) => r.category === "command").length, 2);
+  const app = (done) => `import json\nimport sys\nfrom pathlib import Path\n\nFILE = Path("todo.json")\n\n\ndef load():\n    return json.loads(FILE.read_text()) if FILE.exists() else []\n\n\ndef main():\n    tasks = load()\n    if sys.argv[1] == "add":\n        tasks.append({"text": sys.argv[2], "done": False})\n    elif sys.argv[1] == "done":\n        ${done}\n    FILE.write_text(json.dumps(tasks))\n\n\nif __name__ == "__main__":\n    main()\n`;
+  const provider = fake({ developer: [writes({ "todo.py": app('tasks[int(sys.argv[2])]["done"] = True') })], file: [fenced(app('tasks[int(sys.argv[2]) - 1]["done"] = True'))] });
+  const chat = provider.chat;
+  provider.chat = (req) => (req.format?.properties.c1 ? Promise.resolve({ content: JSON.stringify({ c1: { call: "load()", expected: "[]", raises: "" } }), doneReason: "stop", metrics: { inputTokens: 1, outputTokens: 1, promptEvalMs: null, evalMs: null, loadMs: null, totalMs: null, ttftMs: null } }) : chat(req));
+  const d = await run({ prompt, provider });
+  assert.match(failing(d)[0], /todo\.py done 1.*fails|gate 5 todo\.py/, failing(d).join("\n"));
+  assert.equal(d.run.status, "completed", `${d.run.summary?.detail}\n${failing(d).join("\n")}`);
+  assert.ok(!existsSync(join(d.root, "todo.json")));
 });
 
 rmSync(tmp, { recursive: true, force: true });

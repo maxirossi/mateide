@@ -24,6 +24,7 @@ export interface InferenceProvider {
   listModels(signal?: AbortSignal): Promise<OllamaModelInfo[]>;
   /** Throws if the model is missing or runs in the cloud. */
   assertLocalModel(model: string, signal?: AbortSignal): Promise<void>;
+  unload?(model: string): Promise<void>;
   chat(req: ChatRequest): Promise<ChatResult>;
 }
 
@@ -101,6 +102,11 @@ export class OllamaProvider implements InferenceProvider {
     const show = (await res.json()) as { remote_host?: string; remote_model?: string; capabilities?: string[] };
     if (listed.remote || show.remote_host || show.remote_model) throw new ProviderError("cloud_model", `${model} is a cloud model and is not allowed.`);
     if (show.capabilities && !show.capabilities.includes("completion")) throw new ProviderError("model", `${model} cannot generate text.`);
+  }
+
+  /** Cancelling a request does not stop a computation already under way; unloading the model does. */
+  async unload(model: string): Promise<void> {
+    await this.request("/api/generate", { method: "POST", body: JSON.stringify({ model, keep_alive: 0 }), signal: AbortSignal.timeout(60_000) });
   }
 
   async chat(req: ChatRequest): Promise<ChatResult> {

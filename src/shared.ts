@@ -561,6 +561,7 @@ export interface MateApi {
   aiActive(): Promise<string | null>;
   aiPermissions(): Promise<PermissionRecord[]>;
   aiRevoke(id: string): Promise<boolean>;
+  aiRestore(runId: string): Promise<{ ok: true; files: string[] } | { ok: false; error: string }>;
   aiOpen(runId: string): Promise<boolean>;
   onAiEvent(cb: (e: RunEvent) => void): () => void;
   initialLang: "es" | "en";

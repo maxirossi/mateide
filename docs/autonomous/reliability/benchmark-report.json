@@ -1,0 +1,155 @@
+{
+  "engine": "0.2 (commit 1831631)",
+  "implementation": "fdc267c5e3c0",
+  "model": "llama3:latest",
+  "correction": [
+    {
+      "label": "A",
+      "scenario": "incorrect addition",
+      "engineResult": "SUCCESS_AFTER_CORRECTION",
+      "auditedResult": "FALSE_POSITIVE",
+      "durationSeconds": 248,
+      "inputTokens": 2551,
+      "outputTokens": 1036,
+      "inferences": 6,
+      "corrections": 3,
+      "coverage": "10/10",
+      "humanInterventions": 0
+    },
+    {
+      "label": "B",
+      "scenario": "unhandled division by zero",
+      "engineResult": "SUCCESS_AFTER_CORRECTION",
+      "auditedResult": "SUCCESS_AFTER_CORRECTION",
+      "durationSeconds": 147,
+      "inputTokens": 1719,
+      "outputTokens": 581,
+      "inferences": 4,
+      "corrections": 1,
+      "coverage": "10/10",
+      "humanInterventions": 0
+    },
+    {
+      "label": "C",
+      "scenario": "Python syntax error",
+      "engineResult": "SUCCESS_AFTER_CORRECTION",
+      "auditedResult": "SUCCESS_AFTER_CORRECTION",
+      "durationSeconds": 146,
+      "inputTokens": 1612,
+      "outputTokens": 592,
+      "inferences": 4,
+      "corrections": 1,
+      "coverage": "10/10",
+      "humanInterventions": 0
+    },
+    {
+      "label": "D",
+      "scenario": "empty command-line entry point",
+      "engineResult": "SUCCESS_AFTER_CORRECTION",
+      "auditedResult": "SUCCESS_AFTER_CORRECTION",
+      "durationSeconds": 258,
+      "inputTokens": 3217,
+      "outputTokens": 1259,
+      "inferences": 9,
+      "corrections": 5,
+      "coverage": "10/10",
+      "humanInterventions": 0
+    },
+    {
+      "label": "E",
+      "scenario": "README left as the template",
+      "engineResult": "FAILED_MODEL",
+      "auditedResult": "FAILED_MODEL",
+      "durationSeconds": 305,
+      "inputTokens": 4759,
+      "outputTokens": 1265,
+      "inferences": 10,
+      "corrections": 6,
+      "coverage": "7/10",
+      "humanInterventions": 0
+    }
+  ],
+  "benchmark": [
+    {
+      "label": "run-1",
+      "scenario": null,
+      "engineResult": "FAILED_VALIDATION",
+      "auditedResult": "FALSE_POSITIVE",
+      "durationSeconds": 340,
+      "inputTokens": 2984,
+      "outputTokens": 1566,
+      "inferences": 7,
+      "corrections": 2,
+      "coverage": "10/10",
+      "humanInterventions": 0
+    },
+    {
+      "label": "run-2",
+      "scenario": null,
+      "engineResult": "FAILED_MODEL",
+      "auditedResult": "FAILED_MODEL",
+      "durationSeconds": 505,
+      "inputTokens": 3927,
+      "outputTokens": 2476,
+      "inferences": 10,
+      "corrections": 5,
+      "coverage": "7/10",
+      "humanInterventions": 0
+    },
+    {
+      "label": "run-3",
+      "scenario": null,
+      "engineResult": "FAILED_MODEL",
+      "auditedResult": "FAILED_MODEL",
+      "durationSeconds": 490,
+      "inputTokens": 4339,
+      "outputTokens": 2379,
+      "inferences": 11,
+      "corrections": 6,
+      "coverage": "7/10",
+      "humanInterventions": 0
+    },
+    {
+      "label": "run-4",
+      "scenario": null,
+      "engineResult": "FAILED_MODEL",
+      "auditedResult": "FAILED_MODEL",
+      "durationSeconds": 227,
+      "inputTokens": 1906,
+      "outputTokens": 1141,
+      "inferences": 5,
+      "corrections": 0,
+      "coverage": "0/10",
+      "humanInterventions": 0
+    },
+    {
+      "label": "run-5",
+      "scenario": null,
+      "engineResult": "FAILED_MODEL",
+      "auditedResult": "FAILED_MODEL",
+      "durationSeconds": 509,
+      "inputTokens": 4984,
+      "outputTokens": 2474,
+      "inferences": 12,
+      "corrections": 6,
+      "coverage": "7/10",
+      "humanInterventions": 0
+    }
+  ],
+  "electronAcceptance": {
+    "result": "failed",
+    "reason": "no_progress: README.md still fails after 5 corrections",
+    "coverage": "7/10",
+    "inferences": 13,
+    "inputTokens": 7940,
+    "outputTokens": 2855,
+    "tokensPerSecond": 6.5,
+    "durationMs": 670519
+  },
+  "postHoc": {
+    "correction/A": {
+      "falsePositive": true,
+      "evidence": "Comprobado a mano después de la serie: `divide 9 2` imprime \"Yeah, it's 4!\" y `add 0.5 0.25` imprime \"0\". El chequeo independiente de entonces no comparaba el resultado numérico de la CLI."
+    }
+  }
+}

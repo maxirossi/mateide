@@ -6,6 +6,8 @@ export interface FileAnalysis {
   functions: { name: string; start: number; end: number; stub: boolean; signature: string }[];
   guard: { line: number; trivial: boolean } | null;
   external: string[];
+  /** Modules used as `name.something` that the file never imports. */
+  unimported?: string[];
 }
 
 export interface Finding {
@@ -17,16 +19,23 @@ export interface Finding {
   message: string;
   /** Function to rewrite when the problem is inside one. */
   symbol: string | null;
+  /** Where the problem shows, when `file` (the one to change) is another. */
+  detectedIn?: string;
+  relatedFiles?: string[];
 }
 
 export const finding = (f: Partial<Finding> & Pick<Finding, "gate" | "code" | "file" | "message">): Finding => ({ requirementIds: [], line: null, symbol: null, ...f });
 
 /** Identifies a problem across attempts. The message is left out: it changes with every wrong value or moved line. */
-export const fingerprint = (f: Finding): string => sha256(`${f.gate}|${f.code}|${f.file}|${f.symbol ?? ""}`).slice(0, 16);
+export const fingerprint = (f: Finding): string => {
+  // A request that fails is the same problem whichever file gets blamed for it; so is a problem re-routed elsewhere.
+  const where = /^(api|route)_/.test(f.code) ? "" : (f.detectedIn ?? f.file);
+  return sha256(`${f.gate}|${f.code}|${where}|${f.symbol ?? ""}`).slice(0, 16);
+};
 
 /** Parses only: the analysed code is never imported or run. */
 export const ANALYSIS_SCRIPT = String.raw`
-import ast, json, sys
+import ast, builtins, json, sys
 std = set(sys.stdlib_module_names)
 local = {p.rsplit("/", 1)[-1][:-3] for p in sys.argv[1:]} | {p.split("/")[0] for p in sys.argv[1:] if "/" in p}
 def doc(s):
@@ -70,6 +79,21 @@ for path in sys.argv[1:]:
         else:
             continue
         r["external"] += [n for n in names if n.split(".")[0] not in std and n.split(".")[0] not in local]
+    bound = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            bound.update((a.asname or a.name).split(".")[0] for a in node.names)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            bound.add(node.id)
+        elif isinstance(node, ast.arg):
+            bound.add(node.arg)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.add(node.name)
+    bound.update(n.name for n in ast.walk(tree) if isinstance(n, ast.ExceptHandler) and n.name)
+    # A star import can define any name, so nothing can be said about such a file.
+    star = any(a.name == "*" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names)
+    r["unimported"] = [] if star else sorted({n.value.id for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+                              and n.value.id not in bound and not n.value.id.startswith("__") and not hasattr(builtins, n.value.id)})
     for node in tree.body:
         if is_guard(node):
             r["guard"] = {"line": node.lineno, "trivial": all(empty(s) or isinstance(s, (ast.Import, ast.ImportFrom, ast.FunctionDef)) for s in node.body)}
@@ -111,6 +135,30 @@ export function executionProblem(r: Execution, expect: string | null): string | 
   if (/Traceback \(most recent call last\)/.test(r.stderr)) return `it crashed: ${last}`;
   if (r.exitCode !== 0) return `it exited with code ${r.exitCode}: ${last || r.stdout.trim().split("\n").pop() || "no output"}`;
   if (!r.stdout.trim()) return "it printed nothing";
-  if (expect !== null && !r.stdout.includes(expect)) return `its output does not contain ${JSON.stringify(expect)}; it printed ${JSON.stringify(r.stdout.trim().slice(0, 160))}`;
+  const found = expect !== null && (r.stdout.match(/-?\d+(\.\d+)?/g) ?? []).some((x) => Math.abs(Number(x) - Number(expect)) < 1e-9);
+  if (expect !== null && (Number.isFinite(Number(expect)) ? !found : !r.stdout.includes(expect))) return `its output does not contain ${JSON.stringify(expect)}; it printed ${JSON.stringify(r.stdout.trim().slice(0, 160))}`;
   return null;
 }
+
+/**
+ * The value a command must print, taken only from a unit test that already passes for the same function and arguments
+ * (`add 2 3` and `add(2, 3) == 5`). No model is asked what the output should be: an invented answer would be coded in.
+ */
+export function verifiedResult(args: string[], passing: { call: string; expected: string }[]): string | null {
+  const words = args.filter((a) => !a.startsWith("--"));
+  for (const { call, expected } of passing) {
+    const match = /^(\w+)\((.*)\)$/.exec(call.trim());
+    if (!match || !Number.isFinite(Number(expected))) continue;
+    const given = match[2].split(",").map((x) => x.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+    const rest = [...words];
+    const at = rest.findIndex((w) => w === match[1]);
+    if (at < 0) continue;
+    rest.splice(at, 1);
+    if (rest.length === given.length && rest.every((w, i) => w === given[i] || (w !== "" && Number(w) === Number(given[i])))) return expected;
+  }
+  return null;
+}
+
+/** Files a program creates while running are data, not something to deliver. */
+export const isRuntimeData = (file: string, requirement: string): boolean =>
+  /\.(db|sqlite3?|csv|log)$/i.test(file) || (/\.json$/i.test(file) && /\b(stor|sav|persist|guard|almacen)\w*/i.test(requirement));

@@ -14,7 +14,7 @@ async function session(sandbox, root, checks) {
     const run = async (...args) => {
       const r = await sandbox.python({ cwd: copy, readOnly: [copy], writable: [copy], args, timeoutMs: 20_000 });
       const crashed = /Traceback \(most recent call last\)/.test(r.stderr);
-      return { ...r, out: r.stdout.trim(), ok: r.exitCode === 0 && !r.timedOut && !crashed, crashed, rejected: !crashed && !r.timedOut && (r.exitCode !== 0 || /error|invalid|inv[aá]lid/i.test(r.stdout + r.stderr)) };
+      return { ...r, out: r.stdout.trim(), ok: r.exitCode === 0 && !r.timedOut && !crashed, crashed, rejected: !crashed && !r.timedOut && (r.exitCode !== 0 || /error|invalid|inv[aá]lid|unknown|could not|cannot|must be|not (a |an )?(number|valid|supported|recogni[sz]ed)/i.test(r.stdout + r.stderr)) };
     };
     return await checks(run);
   } finally {
@@ -36,7 +36,7 @@ export const PROJECTS = {
 
 Convert between Celsius, Fahrenheit and Kelvin.
 
-Create a converter.py file. It is run as: python3 converter.py 100 c f
+Create a converter.py file. It is run as: \`python3 converter.py 100 c f\`
 The arguments are the value, the source unit and the target unit, where a unit is c, f or k. Print the converted number.
 
 Handle invalid values and unknown units gracefully.
@@ -65,7 +65,7 @@ Include a README explaining how to run it.`,
 
 Use the secrets module to choose the characters.
 
-Create a passgen.py file. It is run as: python3 passgen.py --length 16
+Create a passgen.py file. It is run as: \`python3 passgen.py --length 16\`
 It prints only the password. The options --no-upper, --no-lower, --no-digits and --no-symbols each remove one category of characters.
 
 Every enabled category must appear at least once.
@@ -100,10 +100,10 @@ Include a README explaining how to run it.`,
 
 Create a todo.py file. Tasks are stored in a local JSON file named todo.json in the current folder.
 
-The command python3 todo.py add "buy milk" creates a task. Tasks are numbered starting at 1.
-The command python3 todo.py list shows one task per line with its number, [ ] or [x], and its text.
-The command python3 todo.py done 1 completes a task.
-The command python3 todo.py remove 1 deletes a task.
+The command \`python3 todo.py add "buy milk"\` creates a task. Tasks are numbered starting at 1.
+The command \`python3 todo.py list\` shows one task per line with its number, [ ] or [x], and its text.
+The command \`python3 todo.py done 1\` completes a task.
+The command \`python3 todo.py remove 1\` deletes a task.
 
 Include a README explaining how to run it.`,
     checks: (sandbox, root) =>
@@ -132,11 +132,11 @@ Include a README explaining how to run it.`,
 
 Create an inventory.py file. Products are stored in a local JSON file named inventory.json in the current folder.
 
-The command python3 inventory.py add apple 10 0.5 creates a product with a name, a quantity and a unit price.
-The command python3 inventory.py set apple 7 changes the quantity of a product.
-The command python3 inventory.py list shows every product with its quantity and price.
-The command python3 inventory.py search app shows the products whose name contains the text.
-The command python3 inventory.py total prints the total value of the inventory.
+The command \`python3 inventory.py add apple 10 0.5\` creates a product with a name, a quantity and a unit price.
+The command \`python3 inventory.py set apple 7\` changes the quantity of a product.
+The command \`python3 inventory.py list\` shows every product with its quantity and price.
+The command \`python3 inventory.py search app\` shows the products whose name contains the text.
+The command \`python3 inventory.py total\` prints the total value of the inventory.
 
 Include a README explaining how to run it.`,
     checks: (sandbox, root) =>

@@ -3,7 +3,7 @@
 import { graphError } from "./machine.ts";
 
 export interface Schema {
-  type: "object" | "array" | "string" | "integer" | "boolean";
+  type: "object" | "array" | "string" | "integer" | "boolean" | "number";
   properties?: Record<string, Schema>;
   required?: string[];
   items?: Schema;
@@ -23,6 +23,7 @@ export function check(value: unknown, s: Schema, at = "$"): string | null {
     return null;
   }
   if (s.type === "boolean") return typeof value === "boolean" ? null : `${at} must be true or false`;
+  if (s.type === "number") return typeof value === "number" && Number.isFinite(value) ? null : `${at} must be a number`;
   if (s.type === "integer") return Number.isInteger(value) ? null : `${at} must be an integer`;
   if (s.type === "array") {
     if (!Array.isArray(value)) return `${at} must be an array`;
@@ -158,8 +159,8 @@ export function parseQaTests(text: string, criteria: number): Parsed<QaTests> {
   return { ok: true, value: { tests: Array.from({ length: criteria }, (_, i) => ({ criterion: i + 1, ...parsed.value[`c${i + 1}`] })) } };
 }
 
-export interface CliExpectation { expected: string; stdin: string }
-export const cliSchema: Schema = { type: "object", required: ["expected", "stdin"], properties: { expected: str(120, 0), stdin: str(400, 0) } };
+export interface Diagnosis { cause: string; instructions: string; check: string; rootCauseFile?: string }
+export const diagnosisSchema: Schema = { type: "object", required: ["cause", "instructions", "check"], properties: { cause: str(300), instructions: str(600), check: str(300, 0), rootCauseFile: str(120, 0) } };
 
 export interface Review {
   approved: boolean;

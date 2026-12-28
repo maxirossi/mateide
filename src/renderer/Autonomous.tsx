@@ -40,8 +40,25 @@ function describe(e: RunEvent): string {
     case "permission.requested": return t("Pide permiso: {capability}", { capability: v("capability") });
     case "permission.granted": return t("Permiso concedido: {capability}", { capability: v("capability") });
     case "permission.denied": return t("Permiso denegado: {capability}", { capability: v("capability") });
+    case "agent.selected": return t("Siguiente: {agent}, estrategia «{strategy}» ({reason})", { agent: agentName(v("agent")), strategy: v("strategy"), reason: v("reason") });
+    case "checkpoint.saved": return t("Punto de control: {detail}", { detail: v("detail") });
+    case "checkpoint.restored": return t("Se restauró el punto de control: {detail}", { detail: v("detail") });
+    case "failure.classified": return t("Tipo de fallo: {detail}", { detail: v("detail") });
+    case "validator.verdict": return t("Opinión del validador: {detail}", { detail: v("detail") });
+    case "expectation.rejected": return t("Expectativa rechazada: {detail}", { detail: v("detail") });
+    case "test.regenerated": return t("Prueba reescrita: {detail}", { detail: v("detail") });
     case "qa.passed": return t("Validación aprobada: {detail}", { detail: v("detail") });
     case "qa.failed": return t("Validación fallida: {detail}", { detail: v("detail").split("\n")[0] });
+    case "diagnosis.routed": return t("Causa probable: {file} ({detail})", { file: v("rootCauseFile"), detail: v("classification") });
+    case "contract.shared": return t("Contrato compartido: {detail}", { detail: v("detail") });
+    case "phase.passed": return t("Fase validada: {detail}", { detail: v("detail") });
+    case "phase.failed": return t("Fase con problemas: {detail}", { detail: v("detail").split("\n")[0] });
+    case "environment.checked": return t("Entorno: {detail}", { detail: v("detail") });
+    case "thermal.warning": return t("CPU a {temperature} °C", { temperature: v("temperature") });
+    case "thermal.throttled": return t("Carga reducida a {threads} hilos por temperatura", { threads: v("threads") });
+    case "thermal.paused": return t("Pausado por temperatura: {temperature} °C", { temperature: v("temperature") });
+    case "thermal.resumed": return t("Reanudado: {temperature} °C", { temperature: v("temperature") });
+    case "thermal.critical": return t("Detenido por temperatura crítica: {temperature} °C", { temperature: v("temperature") });
     default: return e.type;
   }
 }
@@ -204,7 +221,7 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
         )}
         <label className="auto-field">
           <span className="muted small">{t("Qué querés construir")}</span>
-          <textarea value={prompt} maxLength={4000} rows={5} onChange={(e) => setPrompt(e.target.value)} placeholder={t("Describí el proyecto. Por ahora: Python con la librería estándar.")} />
+          <textarea value={prompt} maxLength={12000} rows={5} onChange={(e) => setPrompt(e.target.value)} placeholder={t("Describí el proyecto. Por ahora: Python con la librería estándar.")} />
         </label>
         <div className="auto-row">
           <button onClick={() => void window.mate.aiPickWorkspace().then((p) => p && setWorkspace(p))}>{t("Carpeta vacía o proyecto de MateIDE…")}</button>
@@ -248,6 +265,7 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
                 {active && run.status !== "paused" && <button onClick={() => void window.mate.aiPause(run.id)}>{t("Pausar")}</button>}
                 {(run.status === "paused" || run.status === "interrupted") && <button onClick={() => void resume()}>{t("Reanudar")}</button>}
                 {(active || run.status === "interrupted") && <button onClick={() => void window.mate.aiCancel(run.id).then(() => refresh(run.id))}>{t("Cancelar")}</button>}
+                {!active && detail.live?.lastCheckpoint && <button onClick={() => void window.mate.aiRestore(run.id).then((r) => setError(r.ok ? "" : r.error))}>{t("Restaurar punto de control")}</button>}
                 <button onClick={() => void window.mate.aiOpen(run.id)}>{t("Abrir el proyecto")}</button>
               </div>
             </div>
@@ -255,8 +273,31 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
             <p className="small">{t("Tokens: {in} de entrada + {out} de salida = {total}. Quedan {left} del presupuesto.", { in: detail.usage.total.inputTokens, out: detail.usage.total.outputTokens, total: detail.usage.total.totalTokens, left: Math.max(0, detail.tokenBudget - detail.usage.total.totalTokens) })}{detail.usage.total.estimatedTokens > 0 ? ` ${t("({n} estimados)", { n: detail.usage.total.estimatedTokens })}` : ""}{detail.usage.total.tokensPerSecond ? ` · ${detail.usage.total.tokensPerSecond} tok/s` : ""}</p>
           </div>
 
+          {detail.live && (
+            <div className="card pad">
+              <b>{t("Estado del ciclo")}</b>
+              <table className="auto-table">
+                <tbody>
+                  {([
+                    [t("Agente actual"), active ? agentName(events.filter((e) => e.type === "agent.started").at(-1)?.agentId ?? null) : "—"],
+                    [t("Tarea actual"), detail.live.task ? `${detail.live.task} · ${t("iteración {n}", { n: detail.live.iteration })}` : "—"],
+                    [t("Estrategia"), detail.live.strategy ?? "—"],
+                    [t("Requisitos cumplidos"), `${detail.live.requirementsPassed}/${detail.live.requirementsTotal}`],
+                    [t("Tests"), t("{a} pasan · {b} fallan", { a: detail.live.testsPassed, b: detail.live.testsFailed })],
+                    [t("Correcciones"), String(detail.live.corrections)],
+                    [t("Presupuesto restante"), t("{r} inferencias · {n} tokens", { r: detail.live.remainingRequests, n: detail.live.remainingTokens })],
+                    [t("Tiempo transcurrido"), duration(detail.live.elapsedMs)],
+                    [t("Tokens consumidos"), String(detail.live.tokens)],
+                    [t("Último error"), detail.live.lastError ?? "—"],
+                    [t("Último punto de control"), detail.live.lastCheckpoint ?? "—"],
+                  ] as [string, string][]).map(([label, value]) => <tr key={label}><td className="muted small">{label}</td><td className="auto-wrap">{value}</td></tr>)}
+                </tbody>
+              </table>
+            </div>
+          )}
+
           <div className="usage-cards">
-            {AGENTS.map((a) => {
+            {AGENTS.filter((a) => a.enabled).map((a) => {
               const s = agentState(a.id);
               const used = detail.usage.byAgent[a.id];
               return (

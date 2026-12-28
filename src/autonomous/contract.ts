@@ -1,10 +1,11 @@
 // The requirement contract: what the person asked for, fixed before development starts. It is derived from the prompt
 // by code, so no agent can drop, reword or weaken a requirement.
+import { documentedCommands, isRuntimeData } from "./gates.ts";
 import { sha256 } from "./workspace.ts";
 
-export type RequirementCategory = "behaviour" | "error_handling" | "cli" | "documentation" | "usage_docs" | "constraint" | "artifact";
-export type ValidationStrategy = "unit_test" | "cli_execution" | "static_analysis" | "documentation" | "file";
-export type RequirementStatus = "pending" | "passed" | "failed";
+export type RequirementCategory = "behaviour" | "error_handling" | "cli" | "documentation" | "usage_docs" | "constraint" | "artifact" | "command" | "feature";
+export type ValidationStrategy = "http_test" | "unit_test" | "cli_execution" | "static_analysis" | "documentation" | "file";
+export type RequirementStatus = "pending" | "passed" | "failed" | "unresolved";
 
 export interface Requirement {
   id: string;
@@ -30,7 +31,7 @@ export interface RequirementContract {
 }
 
 const STRATEGY: Record<RequirementCategory, ValidationStrategy> = {
-  behaviour: "unit_test", error_handling: "unit_test", cli: "cli_execution", documentation: "documentation", usage_docs: "documentation", constraint: "static_analysis", artifact: "file",
+  behaviour: "unit_test", error_handling: "unit_test", cli: "cli_execution", documentation: "documentation", usage_docs: "documentation", constraint: "static_analysis", artifact: "file", command: "cli_execution", feature: "http_test",
 };
 
 const README = /\breadme\b|\bdocumentation\b|\bdocument (how|the)\b|documentaci[oó]n|\binstrucciones\b/i;
@@ -52,7 +53,25 @@ function listItems(sentence: string): string[] | null {
   return items.length > 1 && items.every((i) => i.split(/\s+/).length <= 2) ? items.map((i) => `${match[1]} ${i}.`) : null;
 }
 
+const HEADING = /^(FEATURE \d+\s*[—–-]\s*.+|[A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ ]{6,})$/;
+
+/** A long specification with headings is one requirement per section, keeping every line as a criterion. */
+function sectionContract(prompt: string): Requirement[] | null {
+  const sections: { title: string; lines: string[] }[] = [{ title: "APPLICATION", lines: [] }];
+  for (const line of sentences(prompt)) {
+    if (HEADING.test(line)) sections.push({ title: line, lines: [line] });
+    else sections.at(-1)!.lines.push(line);
+  }
+  if (sections.length < 4) return null;
+  return sections.filter((s) => s.lines.length).map((s, i) => ({
+    id: `REQ-${String(i + 1).padStart(3, "0")}`, description: s.title, category: "feature" as const, priority: "mandatory" as const,
+    expectedArtifacts: [], validationStrategy: "http_test" as const, acceptanceCriteria: s.lines, source: s.lines[0],
+  }));
+}
+
 export function buildContract(prompt: string): RequirementContract {
+  const sections = sectionContract(prompt);
+  if (sections) return { prompt, promptSha: sha256(prompt), requirements: sections };
   const requirements: Requirement[] = [];
   const add = (category: RequirementCategory, description: string, source: string, expectedArtifacts: string[] = []) => {
     // One CLI, one README and one library constraint, however many sentences mention them.
@@ -66,7 +85,7 @@ export function buildContract(prompt: string): RequirementContract {
     requirements.push({ id: `REQ-${String(requirements.length + 1).padStart(3, "0")}`, description, category, priority: "mandatory", expectedArtifacts, validationStrategy: STRATEGY[category], acceptanceCriteria: [source], source });
   };
   for (const sentence of sentences(prompt)) {
-    const files = [...new Set(sentence.match(FILE) ?? [])].filter((f) => !/^test_/.test(f));
+    const files = [...new Set(sentence.match(FILE) ?? [])].filter((f) => !/^test_/.test(f) && !isRuntimeData(f, prompt));
     if (README.test(sentence)) {
       add("documentation", "Provide a project-specific README.", sentence, ["README.md"]);
       if (HOW_TO.test(sentence)) add("usage_docs", "Document how to execute the application.", sentence, ["README.md"]);
@@ -74,6 +93,11 @@ export function buildContract(prompt: string): RequirementContract {
     }
     for (const file of files) add("artifact", `Provide the file ${file}.`, sentence, [file]);
     let covered = files.length > 0;
+    // A command the person wrote as code is a requirement of its own: it has to run.
+    for (const command of documentedCommands(sentence)) {
+      add("command", sentence.slice(0, 300), sentence, [command.file]);
+      covered = true;
+    }
     if (CLI.test(sentence)) {
       add("cli", "Provide a working command-line interface with an executable entry point.", sentence, files.filter((f) => f.endsWith(".py")));
       covered = true;
