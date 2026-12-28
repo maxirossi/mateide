@@ -230,10 +230,22 @@ export function App() {
   const missionFeed = useMissionFeed(snapRoot, observed);
   const [termSessions, setTermSessions] = useState<string[]>([]);
   const [runFocus, setRunFocus] = useState("");
+  /** The run a clicked notification asked to see. */
+  const [workflowFocus, setWorkflowFocus] = useState("");
   const openFlow = (id: string) => {
     setRunFocus(id);
     setSection("flows");
   };
+  useEffect(() => {
+    const show = (target: { workflow: string } | null) => {
+      if (!target) return;
+      setWorkflowFocus(target.workflow);
+      setAutonomous(true);
+      setSection("autonomous");
+    };
+    void window.mate.lifecyclePending().then(show);
+    return window.mate.onLifecycleOpen(show);
+  }, []);
   const agentRuns = runningCount(observed.sessions);
   const needing = sessionsNeedingAttention(observed.sessions).length;
 
@@ -578,7 +590,7 @@ export function App() {
         )}
         {snapshot && sync && <SyncNote sync={sync} onDismiss={() => setSync(null)} />}
         <div className="sections" style={{ display: termMax && termOpen ? "none" : undefined }}>
-          {autonomous && section === "autonomous" && <AutonomousView projectRoot={snapshot?.root ?? null} />}
+          {autonomous && section === "autonomous" && <AutonomousView projectRoot={snapshot?.root ?? null} focus={workflowFocus} onOpenFlow={openFlow} onOpenProject={(repo) => void open(repo, null)} />}
           {snapshot && section === "files" && <FilesView key={viewKey} root={snapshot.root} branch={ref} />}
           {snapshot && section === "git" && <GitView key={viewKey} root={snapshot.root} status={status} onPick={setPending} onSync={() => switchTo(snapshot.root, branch)} />}
           {section === "github" && <GithubView state={gh} onRefresh={() => window.mate.githubRefresh().then(setGh)} onTerminal={openInTerminal} />}

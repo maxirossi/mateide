@@ -258,7 +258,8 @@ await t("minimized or unfocused window: native notification, no toast; silent an
   const r = rig(); r.flags.focused = false; r.engine.ingest([ev({ id: "a" })]); await flush();
   assert.equal(r.log.natives.length, 1); assert.equal(r.log.toasts.length, 0);
   assert.deepEqual(Object.keys(r.log.natives[0]).sort(), ["body", "count", "id", "kind", "repo", "title"].sort());
-  const main = readFileSync("src/main/notify.ts", "utf8"); assert.match(main, /silent: true/);
+  // Silent unless the person turned sound on for run notifications; this renderer-driven path never asks for sound.
+  const main = readFileSync("src/main/notify.ts", "utf8"); assert.match(main, /silent: !options\.sound/); assert.match(readFileSync("src/main/index.ts", "utf8"), /showNative\(e\.sender, payload\)\)/);
 });
 await t("no system support: no error and no attempts; centre and counters continue", async () => {
   const r = rig(); r.flags.focused = false; r.flags.supported = false;

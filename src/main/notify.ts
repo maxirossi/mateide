@@ -3,7 +3,7 @@ import { NativeDedupe } from "../notify/crossWindow";
 
 // System notifications for FL-06. The renderer decides WHETHER and WHAT (src/notify); this only shows a notification it was handed,
 // restores/focuses the window when the person clicks it, and tells the renderer which one was clicked. It never runs a command, never
-// resumes a session, never writes to a terminal and never changes anything in a repository. Notifications are silent (no extra sound).
+// resumes a session, never writes to a terminal and never changes anything in a repository. Notifications are silent unless the person turned sound on.
 
 export interface NativePayload { id: string; title: string; body: string; /** Stable identity for the cross-window dedupe; empty for the synthetic test. */ key: string }
 
@@ -19,7 +19,7 @@ export const nativeSupported = (): boolean => {
 };
 
 /** Shows one notification. Resolves false when the system could not show it (unsupported or it failed), so the renderer stops trying. */
-export function showNative(sender: WebContents, raw: unknown): Promise<boolean> {
+export function showNative(sender: WebContents | null, raw: unknown, options: { sound?: boolean; onClick?: () => void } = {}): Promise<boolean> {
   const p = (raw ?? {}) as Partial<NativePayload>;
   const payload: NativePayload = { id: clip(p.id, 400), title: clip(p.title, 120), body: clip(p.body, 240), key: clip(p.key, 900) };
   if (!payload.title || !nativeSupported()) return Promise.resolve(false);
@@ -28,7 +28,7 @@ export function showNative(sender: WebContents, raw: unknown): Promise<boolean> 
   return new Promise((resolve) => {
     let n: Notification;
     try {
-      n = new Notification({ title: payload.title, body: payload.body, silent: true });
+      n = new Notification({ title: payload.title, body: payload.body, silent: !options.sound });
     } catch {
       return resolve(false);
     }
@@ -37,6 +37,8 @@ export function showNative(sender: WebContents, raw: unknown): Promise<boolean> 
     const done = () => live.delete(n);
     n.on("click", () => {
       done();
+      if (options.onClick) return options.onClick();
+      if (!sender) return;
       const win = BrowserWindow.fromWebContents(sender);
       if (win && !win.isDestroyed()) {
         if (win.isMinimized()) win.restore();

@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from "react";
+import { AuditActions } from "./AuditActions";
 import { ContinueContext } from "./Continue";
 import { HistoricalTerminalControl } from "./TerminalControl";
 import { AgentGraph } from "./AgentGraph";
@@ -58,7 +59,7 @@ function EventRow({ ev, costly }: { ev: TraceEvent; costly: boolean }) {
   );
 }
 
-function TraceView({ trace }: { trace: SessionTrace }) {
+function TraceView({ trace, root }: { trace: SessionTrace; root: string }) {
   const s = trace.summary;
   const [tab, setTab] = useState<"graph" | "timeline">("graph");
   const [reason, setReason] = useState<DelegationReason | "all">("all");
@@ -93,15 +94,16 @@ function TraceView({ trace }: { trace: SessionTrace }) {
         {s.id} · {fmtDate(s.startedAt)} → {fmtTime(s.endedAt)}
         {isLive(s) && <span className="live"> ● {t("en vivo")}</span>}
       </p>
+      <AuditActions root={root} id={s.id} />
       <div className="stats">
         <div><div className="label">{t("Turnos")}</div>{s.turns}</div>
         <div><div className="label">Tool calls</div>{s.toolCalls}</div>
         <div><div className="label">{t("Delegaciones")}</div>{s.delegations}</div>
         <div><div className="label">{t("Errores")}</div>{errors}</div>
         <div><div className="label">Tokens in / out</div>{fmtTokens(s.inputTokens)} / {fmtTokens(s.outputTokens)}</div>
-        <div><div className="label">{t("Cache leída")}</div>{fmtTokens(s.cacheReadTokens)}</div>
-        <div><div className="label">{t("Tokens subagentes")}</div>{fmtTokens(cost.tokens)}</div>
-        <div><div className="label">{t("Tiempo en subagentes")}</div>{fmtDuration(cost.ms) || "—"}</div>
+        <div><div className="label">{t("Cache leída (total)")}</div>{fmtTokens(s.cacheReadTokens)}</div>
+        <div><div className="label">{t("Tokens subagentes (con cache)")}</div>{fmtTokens(cost.tokens)}</div>
+        <div><div className="label">{t("Tiempo acumulado de subagentes")}</div>{fmtDuration(cost.ms) || "—"}</div>
         <div><div className="label">{t("Modelos")}</div>{s.models.join(", ") || "—"}</div>
       </div>
       {byTool.length > 0 && (
@@ -239,7 +241,7 @@ export function FlowsView({ root, branch, initialSession = "", onResume, inTermi
         {trace && trace.summary.id === selected ? (
           <>
             <div className="dialog-actions"><HistoricalTerminalControl h={trace.summary} root={root} api={continueApi} focusLabel={t("Ir a la terminal")} resumeLabel={t("Retomar en terminal")} /></div>
-            <TraceView trace={trace} />
+            <TraceView root={root} trace={trace} />
           </>
         ) : selected || !loaded ? (
           <Skeleton />

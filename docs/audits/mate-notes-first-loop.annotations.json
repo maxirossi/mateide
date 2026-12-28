@@ -1,0 +1,618 @@
+{
+ "author": "Claude (la sesión que implementó esta auditoría), leyendo los registros. No es salida del servicio: es juicio de auditor y puede discutirse.",
+ "overview": {
+  "Objetivo original": "App web de notas con categorías, favoritos, buscador, persistencia y UI responsive",
+  "Stack solicitado": "Python (librería estándar) y SQLite",
+  "Stack implementado": "Python 3.12 stdlib (http.server, sqlite3) + HTML/CSS/JS sin framework"
+ },
+ "requirements": [
+  {
+   "id": "AC1",
+   "text": "Crear, ver, editar y borrar notas; título obligatorio; confirmación en la página",
+   "origin": "prompt (vía README)",
+   "assignedTo": "mate-backend/invocation-001, mate-frontend/invocation-001",
+   "files": [
+    "mate_notes/service.py",
+    "mate_notes/server.py",
+    "mate_notes/static/js/editor.js"
+   ],
+   "tests": [
+    "tests/test_service.py",
+    "tests/test_server.py"
+   ],
+   "evidence": "Tests HTTP; en el navegador el coordinador creó y borró con diálogo",
+   "status": "IMPLEMENTED_AND_VERIFIED",
+   "confidence": "VERIFIED"
+  },
+  {
+   "id": "AC2",
+   "text": "Categorías: crear, renombrar, borrar, asignar y filtrar",
+   "origin": "prompt (vía README)",
+   "assignedTo": "mate-database/invocation-002, mate-backend/invocation-001, mate-frontend/invocation-001, mate-frontend/invocation-003",
+   "files": [
+    "mate_notes/repository.py",
+    "mate_notes/service.py",
+    "mate_notes/static/js/categories.js",
+    "mate_notes/static/js/state.js"
+   ],
+   "tests": [
+    "tests/test_repository.py",
+    "tests/test_service.py",
+    "tests/test_server.py",
+    "tests/js/state.test.mjs"
+   ],
+   "evidence": "Falló la primera revisión (F1); corregido y comprobado en navegador por el coordinador",
+   "status": "IMPLEMENTED_AND_VERIFIED",
+   "confidence": "VERIFIED"
+  },
+  {
+   "id": "AC3",
+   "text": "Favoritos: marcar y filtrar",
+   "origin": "prompt (vía README)",
+   "assignedTo": "mate-database/invocation-002, mate-backend/invocation-001, mate-frontend/invocation-001",
+   "files": [
+    "mate_notes/repository.py",
+    "mate_notes/static/js/notes-list.js"
+   ],
+   "tests": [
+    "tests/test_repository.py",
+    "tests/test_service.py",
+    "tests/test_server.py"
+   ],
+   "evidence": "Tests de repositorio y HTTP",
+   "status": "IMPLEMENTED_AND_VERIFIED",
+   "confidence": "VERIFIED"
+  },
+  {
+   "id": "AC4",
+   "text": "Buscador sin distinguir mayúsculas ni acentos, combinable",
+   "origin": "prompt (vía README)",
+   "assignedTo": "mate-database/invocation-002, mate-backend/invocation-001, mate-frontend/invocation-001",
+   "files": [
+    "mate_notes/repository.py"
+   ],
+   "tests": [
+    "tests/test_repository.py",
+    "tests/test_service.py",
+    "tests/test_server.py"
+   ],
+   "evidence": "Tests; búsqueda sin acento probada en navegador. ñ se iguala a n (decisión sin confirmar)",
+   "status": "IMPLEMENTED_AND_VERIFIED",
+   "confidence": "VERIFIED"
+  },
+  {
+   "id": "AC5",
+   "text": "Persistencia en SQLite",
+   "origin": "prompt (vía README)",
+   "assignedTo": "mate-database/invocation-002",
+   "files": [
+    "mate_notes/repository.py",
+    "mate_notes/__main__.py"
+   ],
+   "tests": [
+    "tests/test_repository.py",
+    "tests/test_server.py"
+   ],
+   "evidence": "Tests de reapertura y reinicio; prueba con reinicio real por el backend",
+   "status": "IMPLEMENTED_AND_VERIFIED",
+   "confidence": "VERIFIED"
+  },
+  {
+   "id": "AC6",
+   "text": "Interfaz moderna y responsive, estados vacíos y errores visibles",
+   "origin": "prompt (vía README)",
+   "assignedTo": "mate-frontend/invocation-001, mate-frontend/invocation-003",
+   "files": [
+    "mate_notes/static/index.html",
+    "mate_notes/static/styles.css",
+    "mate_notes/static/js/views.js"
+   ],
+   "tests": [],
+   "evidence": "Navegador a 360 px; F2 corregido. 'Moderna' es subjetivo; sin teléfono real, Firefox ni lector de pantalla",
+   "status": "IMPLEMENTED_AND_VERIFIED",
+   "confidence": "INFERRED"
+  },
+  {
+   "id": "AC7",
+   "text": "La app levanta, los tests pasan y el README tiene instrucciones verificadas",
+   "origin": "plan.md (coordinador)",
+   "assignedTo": "mate-backend/invocation-001, mate-documentation/invocation-001",
+   "files": [
+    "README.md",
+    "mate_notes/__main__.py"
+   ],
+   "tests": [
+    "tests/test_repository.py",
+    "tests/test_service.py",
+    "tests/test_server.py"
+   ],
+   "evidence": "52/52; README ejecutado por documentación y, para DB_PATH/backup/PORT, por el coordinador",
+   "status": "IMPLEMENTED_AND_VERIFIED",
+   "confidence": "VERIFIED"
+  },
+  {
+   "id": "AC8",
+   "text": "El contenido del usuario nunca se interpreta como HTML",
+   "origin": "plan.md (coordinador)",
+   "assignedTo": "mate-frontend/invocation-001",
+   "files": [
+    "mate_notes/static/js/dom.js",
+    "mate_notes/static/js/views.js"
+   ],
+   "tests": [],
+   "evidence": "Búsqueda de innerHTML sin resultados y marcado mostrado como texto en navegador; sin test automatizado",
+   "status": "IMPLEMENTED_AND_VERIFIED",
+   "confidence": "VERIFIED"
+  },
+  {
+   "id": "U1",
+   "text": "Python con la librería estándar y SQLite",
+   "origin": "prompt del usuario",
+   "assignedTo": "coordinador",
+   "files": [
+    "mate_notes/repository.py",
+    "mate_notes/server.py"
+   ],
+   "tests": [
+    "tests/test_repository.py",
+    "tests/test_service.py",
+    "tests/test_server.py"
+   ],
+   "evidence": "Análisis de imports: sin paquetes de terceros (Node solo para tests opcionales de UI)",
+   "status": "IMPLEMENTED_AND_VERIFIED",
+   "confidence": "VERIFIED"
+  },
+  {
+   "id": "U2",
+   "text": "Convenciones de AGENTS.md: funciones pequeñas, lógica separada de E/S, test por cambio de comportamiento, sin dependencias sin justificar",
+   "origin": "prompt del usuario",
+   "assignedTo": "todos",
+   "files": [
+    "mate_notes/service.py",
+    "mate_notes/static/js/state.js"
+   ],
+   "tests": [
+    "tests/test_repository.py",
+    "tests/test_service.py",
+    "tests/test_server.py"
+   ],
+   "evidence": "Capas separadas y sin dependencias; los flujos de editor.js y categories.js no tienen tests",
+   "status": "PARTIALLY_IMPLEMENTED",
+   "confidence": "INFERRED"
+  }
+ ],
+ "incidents": [
+  {
+   "id": "F1",
+   "severity": "medium",
+   "introducedBy": "mate-frontend/invocation-001",
+   "files": [
+    "mate_notes/static/js/state.js",
+    "mate_notes/static/js/views.js",
+    "mate_notes/static/js/editor.js",
+    "tests/js/state.test.mjs"
+   ],
+   "requirement": "AC2",
+   "rootCause": "El select de categoría caía en 'Sin categoría' cuando el id no estaba en la lista cargada; el guardado enviaba categoryId:null. writeDraft además reasignaba el id (segunda causa hallada al corregir).",
+   "previousAttempts": "Ninguno",
+   "validation": "Antes/después en Chrome por el subagente; el coordinador reprodujo el caso de dos pestañas tras el arreglo (categoryId conservado); 26/26 y 52/52; el revisor cerró por lectura. El escenario de fallo de carga solo lo probó el subagente. Posterior: 3 tests nuevos fallan contra el state.js anterior."
+  },
+  {
+   "id": "F2",
+   "introducedBy": "mate-frontend/invocation-001",
+   "files": [
+    "mate_notes/static/styles.css"
+   ],
+   "requirement": "AC6",
+   "rootCause": "Dos reglas CSS de igual especificidad: la de show-editor, posterior, ganaba a show-sidebar.",
+   "validation": "Comprobado a 360 px por el subagente y el coordinador; revisor: cerrado. No tiene test automatizado."
+  },
+  {
+   "id": "G1",
+   "category": "evidence_gap",
+   "severity": "low",
+   "title": "El README tenía ejemplos sin evidencia de haberse ejecutado",
+   "requirement": "AC7",
+   "introducedBy": "UNKNOWN",
+   "assignedTo": "coordinador",
+   "status": "VERIFIED",
+   "rootCause": "El informe de documentación no llegó completo como evidencia al revisor.",
+   "validation": "El coordinador ejecutó DB_PATH, backup/restore sobre una copia y luego PORT=8080 (13:04:08), que el revisor había dejado pendiente.",
+   "confidence": "INFERRED"
+  },
+  {
+   "id": "TOOL-1",
+   "category": "cancelled_delegation",
+   "severity": "info",
+   "status": "FALSE_POSITIVE",
+   "title": "Herramienta rechazada: es la detención del agente Node",
+   "rootCause": "TaskStop del coordinador al llegar el requisito real."
+  },
+  {
+   "id": "TOOL-2",
+   "category": "exploration",
+   "severity": "info",
+   "status": "FALSE_POSITIVE",
+   "title": "ls de carpetas que todavía no existían (exit 2)",
+   "rootCause": "Comando exploratorio tras detener al agente."
+  },
+  {
+   "id": "TOOL-3",
+   "category": "expected_exit",
+   "severity": "info",
+   "status": "FALSE_POSITIVE",
+   "title": "Exit 124 del timeout puesto a propósito",
+   "rootCause": "El coordinador cerró el servidor con timeout y lo dijo."
+  },
+  {
+   "id": "TOOL-4",
+   "category": "tool_error",
+   "severity": "low",
+   "status": "VERIFIED",
+   "title": "El agente corrector buscó los JS en static/ y están en static/js/",
+   "rootCause": "Supuso mal las rutas; siguió con las correctas.",
+   "validation": "Completó la tarea."
+  },
+  {
+   "id": "STOP-5",
+   "category": "requirement_change",
+   "severity": "medium",
+   "status": "VERIFIED",
+   "title": "Se lanzó trabajo en Node antes de tener el requisito",
+   "introducedBy": "coordinador (ante un /mate-start sin argumento)",
+   "rootCause": "El primer /mate-start llegó vacío. Por qué llegó vacío: UNKNOWN. El coordinador dedujo el requisito de README.md y eligió Node en vez de preguntar.",
+   "validation": "Detenido 5 s después; no escribió archivos; plan rehecho en Python.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "id": "S1",
+   "category": "review_suggestion",
+   "severity": "low",
+   "status": "UNRESOLVED",
+   "title": "maxlength cuenta unidades UTF-16 y el servidor puntos de código",
+   "detectedBy": "mate-reviewer/invocation-001",
+   "files": [
+    "mate_notes/static/index.html"
+   ]
+  },
+  {
+   "id": "S2",
+   "category": "review_suggestion",
+   "severity": "low",
+   "status": "UNRESOLVED",
+   "title": "toggleFavorite no recarga la lista ante error",
+   "detectedBy": "mate-reviewer/invocation-001",
+   "files": [
+    "mate_notes/static/js/editor.js"
+   ]
+  },
+  {
+   "id": "S3",
+   "category": "review_suggestion",
+   "severity": "low",
+   "status": "UNRESOLVED",
+   "title": "Flujos del editor sin test automatizado",
+   "detectedBy": "mate-reviewer/invocation-001"
+  },
+  {
+   "id": "B1",
+   "category": "validation",
+   "severity": "low",
+   "status": "UNRESOLVED",
+   "title": "Se acepta un título formado solo por el carácter NUL",
+   "detectedBy": "mate-backend/invocation-001",
+   "introducedBy": "mate-backend/invocation-001",
+   "files": [
+    "mate_notes/service.py"
+   ],
+   "rootCause": "strip() no quita \\u0000.",
+   "validation": "Confirmado después del experimento, sobre una copia.",
+   "evidence": "El backend lo informó en su entrega; nadie lo asignó.",
+   "confidence": "VERIFIED"
+  }
+ ],
+ "findings": [
+  {
+   "id": "C1",
+   "severity": "medium",
+   "area": "performance",
+   "text": "list_notes devuelve todas las notas con su contenido, sin paginación, y la búsqueda normaliza cada fila en Python en cada consulta",
+   "location": "mate_notes/repository.py",
+   "confidence": "VERIFIED"
+  },
+  {
+   "id": "C2",
+   "severity": "medium",
+   "area": "testing",
+   "text": "editor.js (260 líneas), categories.js, store.js y notes-list.js sin tests: ahí apareció F1",
+   "location": "mate_notes/static/js/",
+   "confidence": "VERIFIED"
+  },
+  {
+   "id": "C3",
+   "severity": "low",
+   "area": "integrity",
+   "text": "Sin control de concurrencia entre pestañas: gana la última escritura",
+   "location": "mate_notes/service.py",
+   "confidence": "INFERRED"
+  },
+  {
+   "id": "C4",
+   "severity": "low",
+   "area": "validation",
+   "text": "Título solo NUL aceptado",
+   "location": "mate_notes/service.py",
+   "confidence": "VERIFIED"
+  },
+  {
+   "id": "C5",
+   "severity": "low",
+   "area": "process",
+   "text": "Repositorio sin ningún commit: no hay base para diffs ni para atar evidencia a una revisión",
+   "location": ".git",
+   "confidence": "VERIFIED"
+  },
+  {
+   "id": "C6",
+   "severity": "low",
+   "area": "security",
+   "text": "Sin autenticación (supuesto declarado). Mitigado: escucha en 127.0.0.1, rechaza Host no local, exige application/json, CSP, sin salida de static/",
+   "location": "mate_notes/server.py",
+   "confidence": "VERIFIED"
+  }
+ ],
+ "architecture": [
+  "Tres capas: repository.py (SQLite, bloqueo, migración v1) → service.py (reglas, sin HTTP) → server.py (HTTP y estáticos).",
+  "UI en módulos ES sin framework: state.js puro; api.js; views.js y dom.js (DOM); store, notes-list, categories, editor y app (estado y cableado).",
+  "Esquema: categories(id, name, name_key UNIQUE) y notes(id, title, content, category_id → ON DELETE SET NULL, favorite, created_at, updated_at), con dos índices.",
+  "Contrato de API definido por el coordinador en plan.md antes de delegar.",
+  "Errores uniformes {error:{code,message}}; validación estricta de tipos y campos desconocidos.",
+  "Accesibilidad: etiquetas, roles status/alert, dialog nativo, foco gestionado. No probada con lector de pantalla.",
+  "Agregado sin pedirlo: Ctrl+S, aviso de cambios sin guardar, protección de DNS rebinding, instrucciones de backup, tests JS opcionales.",
+  "Cambios de alcance: ninguno contra el prompt. Supuestos a confirmar: usuario único sin login; ñ equivale a n; UI solo en español."
+ ],
+ "orchestrator": [
+  {
+   "topic": "Interpretación",
+   "text": "Con el primer comando vacío dedujo el requisito del README y eligió Node sin preguntar. Con el segundo aplicó el pedido explícito (Python), detuvo el trabajo anterior y rehízo el plan.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "topic": "Plan",
+   "text": "Explícito, en .mateide/native/plan.md: supuestos, AC1–AC8, contrato de datos y API, 5 tareas con dueño. No usó mate-planner ni mate-architect: el skill le pide escribirlo él.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "topic": "Selección y dependencias",
+   "text": "Datos → servicios/API → UI → README → revisión, una tarea de desarrollo por vez (no hubo solapamiento entre subagentes). La dependencia está en el orden y el contrato; no hay un grafo declarado.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "topic": "Qué hizo directamente",
+   "text": "Escribió el plan y marcó las casillas. No escribió código del producto. Sí verificó: corrió tests tras cada entrega, probó la API y la UI en Chrome y los comandos del README.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "topic": "Errores y revisiones",
+   "text": "Envió F1 y F2 a mate-frontend, no a mate-debugger como indica el skill. Verificó él mismo y pidió al mismo revisor un recheck.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "topic": "Decisión de finalizar",
+   "text": "Cerró con el recheck favorable y plan 5/5, tras ejecutar PORT=8080. No exigió cerrar S1–S3 ni el título NUL, y no los listó como pendientes.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "topic": "Principios del catálogo",
+   "text": "Revisor de solo lectura y sin autoaprobación: respetado. Verificación por ejecución: respetada. QA independiente: no hubo, y el skill no lo pide.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "topic": "MateIDE",
+   "text": "Instaló perfiles, skills y hook antes de la corrida y registró estado durante ella. No eligió agentes, no asignó tareas ni validó resultados.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "topic": "Usuario",
+   "text": "Dos comandos (el primero vacío). El modo auto aprobó las herramientas; no hubo diálogos registrados.",
+   "confidence": "INFERRED"
+  }
+ ],
+ "agents": {
+  "mate-database": "Invocación 1: detenida a los 5 s, sin entrega (trabajo en Node). Invocación 2: cumplió; 22 tests propios, avisó al backend de validaciones pendientes y de la decisión sobre la ñ. Escribió además .gitignore y __init__.py.",
+  "mate-backend": "Cumplió. 30 tests nuevos (52 en total), dejó explícito el hueco del título NUL. No tocó la capa de datos.",
+  "mate-frontend": "1: construyó la UI con 36 comprobaciones propias en navegador, pero introdujo F1 y F2. 2: agregó tests de state.js (trabajo de QA, encargado por el coordinador). 3: corrigió F1 y F2 con evidencia antes/después. Es el que más código y tokens usó entre subagentes.",
+  "mate-documentation": "Cumplió; verificó comandos ejecutándolos y separó lo no verificado. Los comandos de tests repiten trabajo ya hecho.",
+  "mate-reviewer": "El aporte más claro: con solo lectura encontró F1 y F2, que las pruebas de navegador del implementador y del coordinador no habían visto, y la falta de evidencia G1. No ejecutó nada: sus veredictos dependen de la evidencia ajena."
+ },
+ "testing": [
+  {
+   "question": "¿Quién escribió los tests?",
+   "answer": "Los propios implementadores: database (22), backend (30), frontend (26 de Node, 3 de ellos al corregir).",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Quién los ejecutó e interpretó?",
+   "answer": "Cada implementador, documentación y el coordinador, que fue quien decidió con ellos.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Hubo independencia entre desarrollo y QA?",
+   "answer": "No. mate-qa no participó. La revisión fue independiente pero estática.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Hay assertions reales?",
+   "answer": "Sí: los cuatro archivos tienen aserciones sobre valores y códigos de error. Posterior: 3 tests nuevos fallan contra el código anterior.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Se modificaron tests después de un fallo?",
+   "answer": "No se observó ninguna corrida fallida. Tras la revisión se agregaron 3 tests sin borrar líneas existentes.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Hubo regresión tras las correcciones?",
+   "answer": "Sí: 52/52 y 26/26 por el corrector y otra vez por el coordinador.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Omitidos, repetidos, cobertura?",
+   "answer": "No se observaron tests omitidos. Las suites se corrieron muchas veces. Cobertura no medida durante la corrida; medida después (ver validaciones posteriores). Tipos: unitarios, integración HTTP, y pruebas de navegador con scripts fuera del proyecto.",
+   "confidence": "VERIFIED"
+  }
+ ],
+ "posterior": [
+  {
+   "check": "Suites sobre una copia",
+   "result": "Python 52/52, Node 26/26."
+  },
+  {
+   "check": "Tests nuevos contra el state.js anterior a la corrección",
+   "result": "23 pasan y 3 fallan: discriminan el cambio. No prueban los flujos de editor.js."
+  },
+  {
+   "check": "Cobertura Python (líneas, trazado con la librería estándar)",
+   "result": "93,8% (536/571): repository 155/157, service 127/130, server 232/241, __main__ 21/42. No cuenta subprocesos."
+  },
+  {
+   "check": "Cobertura de Node",
+   "result": "state.js 100% de líneas y ramas; el resto de la UI no se carga en los tests."
+  },
+  {
+   "check": "Título formado por NUL",
+   "result": "Aceptado y almacenado: confirmado."
+  }
+ ],
+ "metrics": [
+  {
+   "name": "Tiempo hasta la primera versión funcionando",
+   "value": "7 min 41 s (INFERRED)",
+   "formula": "primera comprobación del coordinador en navegador (12:58:29) − requisito completo (12:50:48)",
+   "numerator": "-",
+   "denominator": "-",
+   "source": "transcript"
+  }
+ ],
+ "lessons": [
+  "Una revisión independiente, aun sin ejecutar, encontró lo que 36 comprobaciones de navegador no vieron.",
+  "Las comprobaciones del implementador repiten sus supuestos: F1 necesitaba dos pestañas o un fallo de red.",
+  "Un requisito vacío debe frenar y preguntar, no deducirse.",
+  "Los hallazgos no bloqueantes se pierden si nadie los guarda: S1–S3 y el NUL quedaron sin dueño.",
+  "Sin commits no hay forma de atar un resultado de test al código que probó.",
+  "La conversación del coordinador, no los subagentes, concentró el consumo."
+ ],
+ "recommendations": [
+  "P0. El skill no debe arrancar sin requisito (preguntar o abortar).",
+  "P0. Commit base al instalar (con permiso) y hash del árbol en cada resultado de test y en result.json.",
+  "P0. Paso de QA independiente después de la revisión y antes de cerrar, con regresión ejecutada por él.",
+  "P0. Guardar los hallazgos abiertos como pendientes (backlog) y mostrarlos en el resumen.",
+  "P1. Que MateIDE decida las transiciones de estado y el cierre (gates), no la prosa del skill.",
+  "P1. Reducir el contexto del coordinador: entregas cortas, verificación en navegador delegada, nueva sesión por fase.",
+  "P1. Instalar en modo nativo todos los perfiles que el asistente ofrece, o no ofrecerlos.",
+  "P1. Enviar los fallos a mate-debugger o quitar esa regla.",
+  "P2. Medir el efecto del catálogo con una corrida de control sin perfiles (requiere tu aprobación: consume cuota)."
+ ],
+ "conclusions": [
+  {
+   "question": "¿Qué pidió originalmente el usuario?",
+   "answer": "«Construí el proyecto descrito en @README.md, respetando las convenciones de @AGENTS.md. Usá Python con la librería estándar y SQLite.» Un primer /mate-start sin texto lo precedió. React, Node o Express no aparecen en ningún prompt, plan ni archivo de esta corrida: no hubo desviación.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Qué construyó realmente?",
+   "answer": "Una app de notas en Python estándar + SQLite con API JSON, UI sin framework en español, 78 tests y README.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Qué agentes participaron?",
+   "answer": "database (2 invocaciones, una detenida), backend, frontend (3), documentation y reviewer (2).",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Quién hizo la mayor parte del desarrollo?",
+   "answer": "mate-frontend: unas 1.350 de 2.916 líneas de código y tests (UI y sus tests); backend unas 1.040 (incluye sus tests); database unas 515. La autoría de lo escrito por shell es inferida.",
+   "confidence": "INFERRED"
+  },
+  {
+   "question": "¿Qué agentes seleccionados no participaron?",
+   "answer": "De los instalados: architect, debugger, developer, planner, qa y validator. Además el asistente registró mate-python, mate-tester, mate-security, mate-devops y mate-orchestrator, que no se instalaron como agentes nativos.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Por qué no participaron?",
+   "answer": "planner: el skill pide que el plan lo escriba la sesión principal. qa y validator: el skill no los menciona. debugger: el skill lo menciona, pero el coordinador mandó las correcciones a frontend. architect y developer: probablemente cubiertos por el plan y los especialistas. python, tester, security y devops no estaban disponibles para Claude Code.",
+   "confidence": "INFERRED"
+  },
+  {
+   "question": "¿Cómo se distribuyó el trabajo?",
+   "answer": "Coordinador: 48 herramientas, plan y verificación, 75,6% de los tokens. Subagentes: 83 herramientas, todo el código, 24,4% de los tokens.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Qué errores aparecieron?",
+   "answer": "F1 (pérdida silenciosa de categoría), F2 (botón Filtros), G1 (evidencia faltante), un arranque en Node, errores menores de herramientas, y sin resolver: S1–S3 y el título NUL.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Cómo se detectaron?",
+   "answer": "F1, F2 y G1 por lectura del revisor. El NUL, por el propio backend. El arranque en Node, al llegar el requisito.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Cómo se solucionaron?",
+   "answer": "Una invocación de corrección para F1 y F2 (ver diffs/); G1 ejecutando los comandos.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Se verificaron las correcciones?",
+   "answer": "Sí, con límites: navegador y tests por el coordinador, recheck estático del revisor. F2 no tiene test; el escenario de fallo de carga de F1 solo lo probó quien lo corrigió.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Hubo ciclos reales de autocorrección?",
+   "answer": "Uno completo: detectar → corregir → verificar → revisar de nuevo. No hubo reintentos fallidos.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Cuánta intervención humana hizo falta?",
+   "answer": "Un mensaje después del primero (el requisito).",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Se cumplieron todos los requisitos?",
+   "answer": "AC1–AC8 y el stack, con evidencia. Las convenciones de AGENTS.md, en parte: hay comportamiento de UI sin tests. Sin probar: dispositivo real, Firefox, lector de pantalla.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Qué controló MateIDE?",
+   "answer": "La instalación y el registro de estado. Nada de la orquestación.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Qué controló Claude Code?",
+   "answer": "Interpretación, plan, delegación, ejecución, verificación, revisión y cierre.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Qué aporta el catálogo de agentes?",
+   "answer": "Responsabilidades separadas y un revisor sin permiso de escritura que encontró dos fallos. No se puede afirmar cuánto mejora frente a agentes genéricos: no hubo corrida de control.",
+   "confidence": "INFERRED"
+  },
+  {
+   "question": "¿Dónde se desperdiciaron recursos?",
+   "answer": "El arranque en Node (pocos tokens, 6,8k); verificaciones repetidas en navegador y en tests; el contexto del coordinador con capturas y salidas largas (3,76M); 160k para un recheck de 26 s.",
+   "confidence": "INFERRED"
+  },
+  {
+   "question": "¿Qué problemas tiene la arquitectura actual?",
+   "answer": "La orquestación depende de que el modelo siga un texto; las casillas del plan las marca quien coordina; no hay QA ni hash de revisión; el asistente ofrece agentes que el modo nativo no instala; result.json todavía no se probó en una corrida real.",
+   "confidence": "VERIFIED"
+  },
+  {
+   "question": "¿Qué mejorar en el próximo milestone?",
+   "answer": "Ver recomendaciones: requisito obligatorio, revisión atada a un commit, QA independiente, pendientes persistentes y gates controlados por MateIDE.",
+   "confidence": "VERIFIED"
+  }
+ ]
+}

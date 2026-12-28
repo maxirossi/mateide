@@ -1,0 +1,6 @@
+{"type": "attachment", "timestamp": "2026-12-28T12:50:25.378Z", "isSidechain": true, "attachment": {"type": "queued_command", "prompt": "text"}}
+{"type": "user", "timestamp": "2026-12-28T12:50:46.699Z", "isSidechain": true, "message": {"role": "user", "content": "text"}}
+{"type": "user", "timestamp": "2026-12-28T12:50:46.703Z", "isSidechain": true, "isMeta": true, "message": {"role": "user", "content": "<system-reminder>x</system-reminder>"}}
+{"type": "assistant", "timestamp": "2026-12-28T12:50:48.262Z", "isSidechain": true, "message": {"id": "msg_011CiU9qm8FpewrymFFWEBDQ", "model": "claude-sonnet-5-6", "role": "assistant", "stop_reason": "tool_use", "usage": {"input_tokens": 2, "output_tokens": 146, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 6636, "output_tokens_details": {"thinking_tokens": 0}}, "content": [{"type": "tool_use", "id": "toolu_01Lii9n1R7UFPg9dbG8WH8n2", "name": "Bash", "input": {"description": "command"}}]}}
+{"type": "user", "timestamp": "2026-12-28T12:50:51.691Z", "isSidechain": true, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_01Lii9n1R7UFPg9dbG8WH8n2", "is_error": true, "content": "output"}]}}
+{"type": "user", "timestamp": "2026-12-28T12:50:51.692Z", "isSidechain": true, "message": {"role": "user", "content": [{"type": "text", "text": "text"}]}}

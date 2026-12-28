@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { TokenBuckets, UsageAgent, UsageReport, UsageSession } from "../shared";
-import { projectDir, readLines } from "./transcript";
+import { projectDir, readLines } from "./transcript.ts";
 import { t as tr } from "../i18n/index.ts";
 
 // Token spend read from Claude Code transcripts. Read-only, local, no network.

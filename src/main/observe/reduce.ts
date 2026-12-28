@@ -92,6 +92,8 @@ export interface FileAcc {
   procs: Map<string, LiveProcess>;
   /** Agent/Task launches made by this transcript, by tool_use id: the observed parent→child links. */
   childLinks: Map<string, ChildLink>;
+  /** Task notifications by agent id: how and when a background agent ended. */
+  notices: Map<string, { status: string; at: number }>;
   orphans: Map<string, { error: boolean; at: number; text: string }>;
   /** Ids of the tool calls seen (bounded), to tell a result for a known call from one that arrived before its call. */
   calls: Set<string>;
@@ -115,8 +117,19 @@ export interface FileAcc {
   prevClosing: ClosingRec | null;
 }
 
+/** A background agent's end is only told by its notification, queued or delivered to the parent. */
+function noteTask(acc: FileAcc, o: Json, at: number): void {
+  const raw = o.type === "attachment" ? o.attachment?.prompt : o.type === "user" ? o.message?.content : null;
+  if (typeof raw !== "string" || !raw.includes("<task-notification>")) return;
+  const id = /<task-id>(\w+)<\/task-id>/.exec(raw)?.[1];
+  const status = /<status>(\w+)<\/status>/.exec(raw)?.[1];
+  if (!id || !status) return;
+  acc.notices.set(id, { status, at });
+  if (acc.notices.size > ORPHAN_MAX) acc.notices.delete(acc.notices.keys().next().value as string);
+}
+
 export function newAcc(): FileAcc {
-  return { seen: new Set(), lines: 0, first: 0, last: 0, cwd: "", firstCwd: "", branch: "", branchAt: 0, title: "", model: "", toolCalls: 0, inputTokens: 0, outputTokens: 0, contextTokens: 0, counted: new Map(), brief: "", activity: null, activityToolId: "", lastAction: "", lastActionAt: 0, lastTool: null, lastError: null, recent: [], procs: new Map(), childLinks: new Map(), orphans: new Map(), calls: new Set(), turnStartedAt: 0, turnEndedAt: 0, interruptedAt: 0, pending: 0, convSeq: 0, humanSeq: 0, humanAt: 0, interruptSeq: 0, msgGen: 0, msgGenAt: 0, lastMsgId: "", asks: new Map(), closing: null, prevClosing: null };
+  return { seen: new Set(), lines: 0, first: 0, last: 0, cwd: "", firstCwd: "", branch: "", branchAt: 0, title: "", model: "", toolCalls: 0, inputTokens: 0, outputTokens: 0, contextTokens: 0, counted: new Map(), brief: "", activity: null, activityToolId: "", lastAction: "", lastActionAt: 0, lastTool: null, lastError: null, recent: [], procs: new Map(), childLinks: new Map(), notices: new Map(), orphans: new Map(), calls: new Set(), turnStartedAt: 0, turnEndedAt: 0, interruptedAt: 0, pending: 0, convSeq: 0, humanSeq: 0, humanAt: 0, interruptSeq: 0, msgGen: 0, msgGenAt: 0, lastMsgId: "", asks: new Map(), closing: null, prevClosing: null };
 }
 
 const tail = (p: unknown) => String(p ?? "").split("/").slice(-2).join("/");
@@ -247,6 +260,7 @@ export function applyLine(acc: FileAcc, o: Json): boolean {
     if (!acc.first || t < acc.first) acc.first = t;
     if (t > acc.last) acc.last = t;
   }
+  noteTask(acc, o, t);
   if (typeof o.cwd === "string" && o.cwd) {
     acc.cwd = o.cwd;
     if (!acc.firstCwd) acc.firstCwd = o.cwd;

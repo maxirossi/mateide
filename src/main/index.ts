@@ -28,6 +28,8 @@ import { DecisionStore } from "./decisionStore";
 import { buildHandoff } from "./handoff";
 import { matchSessions } from "./matchSessions";
 import { nativeSupported, showNative } from "./notify";
+import { registerLifecycle } from "./lifecycle";
+import { registerAudit } from "./audit";
 import { observer } from "./observe/instance";
 import { promptHistory } from "./prompts";
 import { projectDir } from "./transcript";
@@ -227,7 +229,14 @@ app.whenReady().then(async () => {
   if (!sandboxAccepted()) return app.quit();
   ipcMain.on("app:boot", (e) => (e.returnValue = { lang: toLang(readSettings().lang), version: app.getVersion() }));
   ipcMain.handle("lang:set", (_e, value) => changeLang(toLang(value)));
-  registerAutonomous({ enabled: autonomousEnabled, openFolder: (dir) => openFolder(dir) });
+  const lifecycle = registerLifecycle({
+    openFolder: (dir) => openFolder(dir),
+    openProjects: () => [...new Set(windowRepo.values())],
+    windowFor: (dir) => BrowserWindow.getAllWindows().find((w) => windowRepo.get(w.webContents.id) === dir) ?? null,
+  });
+  app.on("will-quit", lifecycle.stop);
+  registerAudit(lifecycle.knows);
+  registerAutonomous({ enabled: autonomousEnabled, openFolder: (dir) => openFolder(dir), onEvent: lifecycle.onEngineEvent });
   registerProviders();
   registerBilling();
   registerProjects({ enableAutonomous: () => writeSettings({ ai: { autonomousMode: { enabled: true } } }) });

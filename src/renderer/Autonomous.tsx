@@ -8,6 +8,8 @@ import type { ProjectAI } from "../main/providers.ts";
 import { AISettings } from "./AISettings";
 import { STATE, useProviders } from "./ProviderCards";
 import { ClaudeNative, useBilling } from "./ClaudeBilling";
+import { RunSummaries } from "./RunSummaries";
+import { AuditActions } from "./AuditActions";
 import { t } from "../i18n/index.ts";
 import { useLang } from "../i18n/useLang.ts";
 import { AppSelect } from "./AppSelect";
@@ -108,7 +110,7 @@ function PermissionDialog({ request, onDecide }: { request: PermissionRequest; o
   );
 }
 
-export function AutonomousView({ projectRoot }: { projectRoot: string | null }) {
+export function AutonomousView({ projectRoot, focus, onOpenFlow, onOpenProject }: { projectRoot: string | null; focus?: string; onOpenFlow: (sessionId: string) => void; onOpenProject: (root: string) => void }) {
   useLang();
   const [status, setStatus] = useState<AiStatus | null>(null);
   const [prompt, setPrompt] = useState("");
@@ -257,6 +259,8 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
 
       <ClaudeNative workspace={workspace} billing={billing} />
 
+      <RunSummaries workspace={workspace} projectRoot={projectRoot} focus={focus} canOpenClaude={!!billing.report?.allowed} onOpenFlow={onOpenFlow} onOpenProject={onOpenProject} />
+
       <div className="card pad">
         <p><b>{t("Loop automático de MateIDE")}</b> <span className="badge">{t("Alternativa experimental")}</span></p>
         {used.includes("ollama") && (
@@ -352,6 +356,7 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
               </div>
             </div>
             <p className="muted small auto-wrap">{run.prompt}</p>
+            {!active && <AuditActions root={run.workspacePath} id={`engine:${run.id}`} />}
             {run.status === "paused_usage_limit" && <p className="small auto-wrap">{t("Se alcanzó el límite de tu plan. El estado quedó guardado; reanudá cuando se renueve la cuota. No se habilita ningún cobro.")} {String(detail.events.filter((e) => e.type === "run.paused_usage_limit").at(-1)?.data.detail ?? "")}</p>}
             <p className="small">{t("Tokens: {in} de entrada + {out} de salida = {total}. Quedan {left} del presupuesto.", { in: detail.usage.total.inputTokens, out: detail.usage.total.outputTokens, total: detail.usage.total.totalTokens, left: Math.max(0, detail.tokenBudget - detail.usage.total.totalTokens) })}{detail.usage.total.estimatedTokens > 0 ? ` ${t("({n} estimados)", { n: detail.usage.total.estimatedTokens })}` : ""}{detail.usage.total.tokensPerSecond ? ` · ${detail.usage.total.tokensPerSecond} tok/s` : ""}</p>
           </div>

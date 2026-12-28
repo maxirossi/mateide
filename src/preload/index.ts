@@ -108,6 +108,21 @@ const api: MateApi = {
   repoFiles: (root, ref) => ipcRenderer.invoke("repo:files", root, ref),
   readRepoFile: (root, ref, path) => ipcRenderer.invoke("repo:readfile", root, ref, path),
   openExternal: (url) => ipcRenderer.invoke("open:external", url),
+  lifecycleList: (root) => ipcRenderer.invoke("lifecycle:list", root),
+  lifecyclePending: () => ipcRenderer.invoke("lifecycle:pending"),
+  onLifecycleOpen: (cb) => {
+    const h = (_e: unknown, target: Parameters<typeof cb>[0]) => cb(target);
+    ipcRenderer.on("lifecycle:open", h);
+    return () => ipcRenderer.removeListener("lifecycle:open", h);
+  },
+  lifecyclePrefs: (patch) => ipcRenderer.invoke("lifecycle:prefs", patch),
+  lifecycleTest: () => ipcRenderer.invoke("lifecycle:test"),
+  lifecycleOpenProject: (root, key) => ipcRenderer.invoke("lifecycle:open-project", root, key),
+  lifecycleExport: (root, key) => ipcRenderer.invoke("lifecycle:export", root, key),
+  auditGenerate: (root, id) => ipcRenderer.invoke("audit:generate", root, id),
+  auditView: (root, id) => ipcRenderer.invoke("audit:view", root, id),
+  auditExport: (root, id, kind) => ipcRenderer.invoke("audit:export", root, id, kind),
+  auditFolder: (root, id) => ipcRenderer.invoke("audit:folder", root, id),
   liveTasks: (root) => ipcRenderer.invoke("live:tasks", root),
   liveStop: (root, id, cwd) => ipcRenderer.invoke("live:stop", root, id, cwd),
   observeSubscribe: (root) => ipcRenderer.invoke("observe:subscribe", root),

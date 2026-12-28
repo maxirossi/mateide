@@ -1,3 +1,4 @@
+import type { RunEvent } from "../autonomous/types.ts";
 // Electron side of Autonomous Mode: the only door between the UI and the engine. Experimental and off by default;
 // while it is off nothing is opened, contacted or started.
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from "electron";
@@ -13,11 +14,13 @@ import { consent } from "./providers";
 import { PERMISSION_CHOICES, type AiStatus, type PermissionChoice, type StartRunRequest } from "../autonomous/types.ts";
 
 export interface AutonomousHost {
+  onEvent?: (event: RunEvent, workspace: string) => void;
   enabled(): boolean;
   openFolder(dir: string): void;
 }
 
 let engine: Engine | null = null;
+let listener: ((event: RunEvent, workspace: string) => void) | undefined;
 const provider = () => new OllamaProvider();
 const sandbox = new LinuxSandbox();
 
@@ -36,6 +39,8 @@ function getEngine(): Engine {
     forbidden: [app.getPath("userData"), app.getAppPath(), process.resourcesPath],
     onEvent: (event) => {
       for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send("ai:event", event);
+      const root = engine?.store.getRun(event.runId)?.workspacePath;
+      if (root) listener?.(event, root);
     },
   });
   engine.recover();
@@ -52,6 +57,7 @@ export function fromApp(e: IpcMainInvokeEvent): boolean {
 }
 
 export function registerAutonomous(host: AutonomousHost): void {
+  listener = host.onEvent;
   /** Only the app's own page, and only while the feature is on. */
   const handle = (channel: string, fn: (e: IpcMainInvokeEvent, ...args: unknown[]) => unknown) =>
     ipcMain.handle(channel, (e, ...args) => {
@@ -102,6 +108,11 @@ export function registerAutonomous(host: AutonomousHost): void {
     if (run) host.openFolder(run.workspacePath);
     return !!run;
   });
+}
+
+/** A stored run of the automatic loop, for the audit. */
+export function engineDetail(runId: string) {
+  return getEngine().store.getRun(runId) ? getEngine().detail(runId) : null;
 }
 
 export function shutdownAutonomous(): void {

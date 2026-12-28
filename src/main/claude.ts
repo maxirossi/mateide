@@ -3,6 +3,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { DelegationReason, LiveAgent, LiveProcess, LiveResult, LiveSession, LiveStatus, LiveStopResult, SessionSummary, SessionsResult, SessionTrace, TraceEvent, TraceResult } from "../shared";
 import { t as tr, getLang } from "../i18n/index.ts";
+import { analyzeSession } from "../lifecycle/analyze.ts";
+import { responsesOf } from "./usage.ts";
 
 // Reads Claude Code transcripts (~/.claude/projects/<encoded-repo>/<session>.jsonl and <session>/subagents/*): the sessions
 // and subagents of a repo, live and past. Read-only, no network. Each poll only re-reads the files that changed.
@@ -78,57 +80,11 @@ function classifyReason(ev: TraceEvent, all: TraceEvent[]): DelegationReason {
   return parallel ? "parallel-writers" : "unclear";
 }
 
-interface AgentMeta {
-  toolUseId: string;
-  toolCalls: number;
-  model: string | null;
-  finished: boolean;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-}
-
-function readAgents(dir: string): Map<string, AgentMeta> {
-  const map = new Map<string, AgentMeta>();
-  if (!existsSync(dir)) return map;
-  for (const f of readdirSync(dir)) {
-    if (!f.endsWith(".meta.json")) continue;
-    try {
-      const meta = JSON.parse(readFileSync(join(dir, f), "utf8"));
-      if (!meta.toolUseId) continue;
-      const lines = readLines(join(dir, f.replace(".meta.json", ".jsonl")));
-      let toolCalls = 0;
-      let inTok = 0;
-      let outTok = 0;
-      let cacheTok = 0;
-      for (const l of lines) {
-        if (l.type === "assistant" && Array.isArray(l.message?.content)) {
-          toolCalls += l.message.content.filter((b: Json) => b?.type === "tool_use").length;
-          const u = l.message.usage ?? {};
-          inTok += Number(u.input_tokens ?? 0);
-          outTok += Number(u.output_tokens ?? 0);
-          cacheTok += Number(u.cache_read_input_tokens ?? 0);
-        }
-      }
-      map.set(String(meta.toolUseId), {
-        toolUseId: String(meta.toolUseId),
-        toolCalls,
-        model: meta.pickedEffortModel ?? null,
-        finished: Boolean(meta.finished),
-        inputTokens: inTok,
-        outputTokens: outTok,
-        cacheReadTokens: cacheTok,
-      });
-    } catch {
-      /* skip unreadable subagent */
-    }
-  }
-  return map;
-}
-
 function parseSession(file: string, dir: string, id: string): SessionTrace {
   const lines = readLines(file);
-  const agents = readAgents(join(dir, id, "subagents"));
+  // Tokens, durations and how each agent ended come from the same reading every screen uses.
+  const analysis = analyzeSession(dir, id);
+  const agents = new Map((analysis?.agents ?? []).map((a) => [a.toolUseId, a]));
 
   const events: TraceEvent[] = [];
   const byToolUse = new Map<string, TraceEvent>();
@@ -138,9 +94,6 @@ function parseSession(file: string, dir: string, id: string): SessionTrace {
   let title = "";
   let turn = 0;
   let toolCalls = 0;
-  let input = 0;
-  let output = 0;
-  let cacheRead = 0;
   let first = "";
   let last = "";
 
@@ -163,10 +116,6 @@ function parseSession(file: string, dir: string, id: string): SessionTrace {
     if (o.type === "assistant" && !o.isSidechain) {
       const m = o.message ?? {};
       if (m.model) models.add(String(m.model));
-      const u = m.usage ?? {};
-      input += Number(u.input_tokens ?? 0);
-      output += Number(u.output_tokens ?? 0);
-      cacheRead += Number(u.cache_read_input_tokens ?? 0);
       for (const b of Array.isArray(m.content) ? m.content : []) {
         if (b?.type === "text" && String(b.text ?? "").trim()) {
           events.push({ kind: "text", turn, time: ts, name: "assistant", summary: clip(String(b.text).trim(), TEXT_LIMIT), result: null, isError: false, durationMs: null, agent: null });
@@ -175,7 +124,7 @@ function parseSession(file: string, dir: string, id: string): SessionTrace {
           const name = String(b.name ?? "?");
           const inp: Json = b.input ?? {};
           const isAgent = AGENT_TOOLS.has(name);
-          const meta = isAgent ? agents.get(String(b.id)) : undefined;
+          const run = isAgent ? agents.get(String(b.id)) : undefined;
           const ev: TraceEvent = {
             kind: isAgent ? "agent" : "tool",
             turn,
@@ -188,16 +137,19 @@ function parseSession(file: string, dir: string, id: string): SessionTrace {
             agent: isAgent
               ? {
                   description: String(inp.description ?? ""),
-                  toolCalls: meta?.toolCalls ?? 0,
-                  model: meta?.model ?? null,
-                  finished: meta?.finished ?? false,
-                  inputTokens: meta?.inputTokens ?? 0,
-                  outputTokens: meta?.outputTokens ?? 0,
-                  cacheReadTokens: meta?.cacheReadTokens ?? 0,
+                  toolCalls: run ? Object.values(run.tools).reduce((n, c) => n + c, 0) : 0,
+                  model: analysis?.model ?? null,
+                  finished: run ? run.status !== "open" : false,
+                  inputTokens: run?.tokens.input ?? 0,
+                  outputTokens: run?.tokens.output ?? 0,
+                  cacheReadTokens: run?.tokens.cacheRead ?? 0,
+                  cacheWriteTokens: run?.tokens.cacheWrite ?? 0,
                   reason: "unclear",
                 }
               : null,
           };
+          // A background launch answers at once: its duration is the time it worked, not the time the launch took.
+          if (run) ev.durationMs = run.activeMs;
           events.push(ev);
           byToolUse.set(String(b.id), ev);
           if (ts) startMs.set(String(b.id), Date.parse(ts));
@@ -211,7 +163,7 @@ function parseSession(file: string, dir: string, id: string): SessionTrace {
         ev.result = clip(textOf(b.content).trim(), RESULT_LIMIT);
         ev.isError = Boolean(b.is_error);
         const t0 = startMs.get(String(b.tool_use_id));
-        if (t0 && o.timestamp) ev.durationMs = Math.max(0, Date.parse(o.timestamp) - t0);
+        if (t0 && o.timestamp && ev.kind !== "agent") ev.durationMs = Math.max(0, Date.parse(o.timestamp) - t0);
       }
     }
   }
@@ -227,9 +179,9 @@ function parseSession(file: string, dir: string, id: string): SessionTrace {
     toolCalls,
     subagents: agents.size,
     models: [...models],
-    inputTokens: input,
-    outputTokens: output,
-    cacheReadTokens: cacheRead,
+    inputTokens: analysis?.total.input ?? 0,
+    outputTokens: analysis?.total.output ?? 0,
+    cacheReadTokens: analysis?.total.cacheRead ?? 0,
     delegations: events.filter((e) => e.kind === "agent").length,
     mtimeMs: statSync(file).mtimeMs,
     branches: [...branches],
@@ -384,8 +336,9 @@ function readAgent(dir: string, metaFile: string): LiveAgent | null {
   }
   const lines = readLines(jsonl);
   let toolCalls = 0;
-  let input = 0;
-  let output = 0;
+  const spent = responsesOf(lines, { sidechain: true });
+  const input = spent.reduce((n, r) => n + r.tokens.input, 0);
+  const output = spent.reduce((n, r) => n + r.tokens.output, 0);
   let first = 0;
   let last = 0;
   let current = "";
@@ -411,9 +364,6 @@ function readAgent(dir: string, metaFile: string): LiveAgent | null {
       }
     }
     if (l.type === "assistant" && Array.isArray(l.message?.content)) {
-      const u = l.message.usage ?? {};
-      input += Number(u.input_tokens ?? 0);
-      output += Number(u.output_tokens ?? 0);
       for (const b of l.message.content) {
         if (b?.type === "tool_use") {
           toolCalls += 1;

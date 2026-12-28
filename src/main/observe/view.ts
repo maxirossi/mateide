@@ -75,7 +75,13 @@ function liveState(f: FileInput, now: number, stopAt: number | null): { state: E
   return { state: "inactive", reason: t("Sin escrituras hace {v}{v2}. No implica que esté bloqueado.", { v: minutes(silence), v2: inFlight ? t(", con una herramienta sin resultado") : "" }) };
 }
 
-function subState(s: SubInput, link: ChildLink | null, now: number, stopAt: number | null): { state: ExecState; reason: string } {
+function subState(s: SubInput, link: ChildLink | null, now: number, stopAt: number | null, notice?: { status: string; at: number }): { state: ExecState; reason: string } {
+  // Valid while the agent wrote nothing later: a message can wake it up again.
+  if (notice && s.acc.last <= notice.at + STOP_GRACE_MS) {
+    if (notice.status === "completed") return { state: "completed", reason: t("El padre recibió la notificación de que terminó.") };
+    if (notice.status === "killed" || notice.status === "stopped") return { state: "cancelled", reason: t("Claude lo detuvo antes de que terminara.") };
+    return { state: "failed", reason: t("El padre recibió la notificación de que falló.") };
+  }
   if (link?.result === "interrupted") return { state: "cancelled", reason: t("El agente que lo lanzó recibió su resultado como interrumpido.") };
   if (s.meta.finished === true) {
     if (link?.result === "error") return { state: "failed", reason: t("Terminó y el agente que lo lanzó recibió su resultado como error.") };
@@ -111,7 +117,7 @@ export function buildSession(i: SessionInput): ObservedSession {
   const own = new Map<string, { state: ExecState; reason: string }>();
   const mainOwn = liveState(main, now, i.stopAt);
   own.set(i.sessionId, mainOwn);
-  for (const s of subs) own.set(s.id, subState(s, linkOf.get(s.id) ?? null, now, i.stopAt));
+  for (const s of subs) own.set(s.id, subState(s, linkOf.get(s.id) ?? null, now, i.stopAt, main.acc.notices.get(s.id)));
   // The process is verified gone: nothing can still be writing, whatever the last timestamps say. (Silence alone never gets here.)
   if (i.process.presence === "ended" && i.process.verified) for (const [id, st] of own) if (st.state === "running") own.set(id, { state: "inactive", reason: t("El proceso de Claude de esta sesión terminó (verificado); nadie sigue escribiendo.") });
 

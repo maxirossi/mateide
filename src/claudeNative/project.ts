@@ -1,5 +1,6 @@
 // The native-terminal mode: agents, skills and a hook installed into one project, and the state the hook keeps there.
 // Nothing outside the project is touched and nothing that already exists is overwritten.
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -18,7 +19,10 @@ const agentFile = (id: string, description: string, prompt: string) =>
   `---\nname: ${id}\ndescription: ${JSON.stringify(description)}\ntools: ${TOOLS[id]}\n---\n\n${prompt.split("\n\nMateIDE rules.")[0]}\n\nReport what you changed and what you verified. Do not claim more than you ran.\n`;
 
 const HOOK = 'node "${CLAUDE_PROJECT_DIR}/.claude/hooks/mate-hook.mjs"';
-const EVENTS: [string, string | null][] = [["UserPromptSubmit", null], ["PreToolUse", "Agent|Task"], ["PostToolUse", "Agent|Task"], ["Stop", null], ["StopFailure", null], ["SessionEnd", null]];
+const EVENTS: [string, string | null][] = [["UserPromptSubmit", null], ["PreToolUse", "Agent|Task"], ["PostToolUse", "Agent|Task"], ["Stop", null], ["StopFailure", null], ["SessionEnd", null], ["SubagentStop", null], ["Notification", null]];
+
+/** Earlier versions of MateIDE's own files: a copy nobody edited is brought up to date, anything else is left alone. */
+const OUTDATED = new Set(["8e6eb61fec4cc1c2c322ff8d336ab448dd87abc96cd7ffa26dd51181fab54ede", "969aef900e4869406fe9bfd34ac3eb8a7fc3d212ff6f4f6c921db796f44a7f6e"]);
 
 export type InstallResult = { ok: true; created: string[]; kept: string[] } | { ok: false; error: string };
 
@@ -41,7 +45,11 @@ export function installNative(root: string, templates: string): InstallResult {
   const kept: string[] = [];
   const put = (path: string, content: string) => {
     const full = join(base, path);
-    if (existsSync(full)) return void kept.push(path);
+    if (existsSync(full)) {
+      if (!OUTDATED.has(createHash("sha256").update(readFileSync(full)).digest("hex"))) return void kept.push(path);
+      writeFileSync(full, content);
+      return void created.push(path);
+    }
     mkdirSync(dirname(full), { recursive: true });
     writeFileSync(full, content, { flag: "wx" });
     created.push(path);

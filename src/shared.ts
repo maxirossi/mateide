@@ -1,3 +1,4 @@
+import type { LifecyclePrefs, Workflow } from "./lifecycle/manager.ts";
 import type { NewProjectRequest, Preview } from "./project/initializer.ts";
 import type { AiResult, AiStatus, PermissionChoice, PermissionRecord, RunDetail, RunEvent, RunInfo, ProviderId, StartRunRequest } from "./autonomous/types.ts";
 import type { AIConfig } from "./autonomous/providers/config.ts";
@@ -254,6 +255,7 @@ export interface AgentInfo {
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
+  cacheWriteTokens: number;
   reason: DelegationReason;
 }
 
@@ -633,6 +635,19 @@ export interface MateApi {
   openExternal(url: string): Promise<void>;
   /** Claude sessions of this repo with their subagents, from the transcripts (cheap to poll). */
   liveTasks(root: string): Promise<LiveResult>;
+  /** Runs of the native loop in a project, as the lifecycle manager consolidated them. */
+  lifecycleList(root: string): Promise<Workflow[]>;
+  lifecyclePending(): Promise<LifecycleTarget | null>;
+  onLifecycleOpen(cb: (target: LifecycleTarget) => void): () => void;
+  lifecyclePrefs(patch?: Partial<LifecyclePrefs>): Promise<LifecyclePrefs>;
+  lifecycleTest(): Promise<boolean>;
+  lifecycleOpenProject(root: string, key: string): Promise<boolean>;
+  lifecycleExport(root: string, key: string): Promise<string | null>;
+  /** Execution audits. `id` is a Claude session id, or "engine:<run id>" for MateIDE's own loop. */
+  auditGenerate(root: string, id: string): Promise<{ ok: true } | { ok: false; error: string }>;
+  auditView(root: string, id: string): Promise<boolean>;
+  auditExport(root: string, id: string, kind: AuditExport): Promise<string | null>;
+  auditFolder(root: string, id: string): Promise<boolean>;
   /** Interrupts the Claude process of a session (Ctrl+C, then SIGTERM). */
   liveStop(root: string, sessionId: string, cwd: string): Promise<LiveStopResult>;
   listSessions(root: string): Promise<SessionsResult>;
@@ -1033,3 +1048,6 @@ export interface WsDiagnosis {
   terminals: number;
   notes: string[];
 }
+
+export interface LifecycleTarget { root: string; workflow: string }
+export type AuditExport = "html" | "markdown" | "json" | "zip" | "ai";

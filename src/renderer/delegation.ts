@@ -18,7 +18,7 @@ export const REASON_HINT: Record<DelegationReason, string> = {
 export const fmtTokens = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 export const fmtDuration = (ms: number | null) => (ms === null ? "" : ms < 1000 ? `${ms} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${(ms / 60_000).toFixed(1)} min`);
 
-export const agentTokens = (e: TraceEvent) => (e.agent ? e.agent.inputTokens + e.agent.outputTokens : 0);
+export const agentTokens = (e: TraceEvent) => (e.agent ? e.agent.inputTokens + e.agent.outputTokens + e.agent.cacheReadTokens + e.agent.cacheWriteTokens : 0);
 
 const OUTLIER_FACTOR = 2;
 const OUTLIER_MIN_TOKENS = 20_000;

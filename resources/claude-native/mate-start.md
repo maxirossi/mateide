@@ -13,6 +13,13 @@ $ARGUMENTS
 2. Delegate one task at a time with the Agent tool to the matching `mate-*` subagent. Give each one only its task, the files it owns and the criteria.
 3. Verify yourself by running the tests or the program. A subagent saying it worked is not evidence.
 4. Mark `- [x]` only what you verified. Send failures to `mate-debugger` with the exact output; stop after three attempts on the same failure and tell the person.
-5. Before finishing, ask `mate-reviewer` to check the criteria.
+5. Before finishing, ask `mate-reviewer` to check the criteria. If you change code after its answer, run the tests again and ask it to recheck.
+6. Run the whole test suite one last time, then write `.mateide/runs/<run-id>/result.json` (the run id was given to you at the start) with real values only:
+
+```json
+{"runId":"","project":"","status":"completed | partial | failed","requirementsTotal":0,"requirementsPassed":0,"testsExecuted":0,"testsPassed":0,"corrections":0,"agentsUsed":[],"startedAt":"","finishedAt":"","summary":"","pendingIssues":[]}
+```
+
+MateIDE checks it against the commands that actually ran; a number you cannot show makes the run "validation incomplete". Anything untested or unfinished goes in `pendingIssues`.
 
 Rules: never run `claude` or call an AI API from a command; never suggest or enable usage credits, API keys or another provider. If you are told the usage limit was reached, stop: the person continues with `/mate-resume`.

@@ -1,4 +1,5 @@
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { AuditActions } from "./AuditActions";
 import type { Attention, ObservedAgent, ObservedAgentDetail, ObservedSession } from "../shared";
 import { ContinueContext, type ContinueApi } from "./Continue";
 import { TerminalControl } from "./TerminalControl";
@@ -349,6 +350,7 @@ export function MissionControlView({ observed, root, feed, onGoLive, nav, onNavi
   useEffect(() => () => { visits.set(root, Date.now()); }, [root]);
 
   const all = useMemo(() => (observed.root === root ? observed.sessions : []), [observed.root, observed.sessions, root]);
+  const latestSession = useMemo(() => [...all].sort((a, b) => b.lastActivityMs - a.lastActivityMs)[0], [all]);
   const updatedAt = useMemo(() => Date.now(), [all]); // the array is rebuilt only when something changed: this is the last effective update
   const wsOptions = useMemo(() => {
     const m = new Map<string, { label: string; n: number }>();
@@ -404,6 +406,8 @@ export function MissionControlView({ observed, root, feed, onGoLive, nav, onNavi
         <ServiceState observed={observed} updatedAt={updatedAt} />
         <button className="mc-btn" onClick={onGoLive} title={t("Árbol detallado de sesiones, agentes y subagentes")}>Live Tasks →</button>
       </header>
+
+      {latestSession && <div className="auto-row"><span className="muted small">{t("Última sesión: {title}", { title: latestSession.title })}</span><AuditActions root={root} id={latestSession.id} /></div>}
 
       <Indicators c={counters} focus={ui.focus} onFocus={(f) => patch({ focus: f })} onWorking={() => setShowWorking(true)} />
 
