@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { findClaude } from "../src/autonomous/providers/claude-cli.ts";
+import { ClaudeBillingPolicy } from "../src/billing/claudeBillingPolicy.ts";
 import { launch, OUT, ROOT, sandboxFolders, sleep } from "./lib/app.mjs";
 
 const out = join(OUT, "multi-provider");
@@ -78,18 +79,30 @@ try {
   // Simulated pass: the authorization the native dialog would record is written directly.
   mkdirSync(join(dirs.userData, "autonomous"), { recursive: true });
   writeFileSync(join(dirs.userData, "autonomous", "consent.json"), JSON.stringify([`claude-code\n${realpathSync(project)}`]));
+  // And the billing confirmation the person would give in the other native dialog, for the fake account.
+  const fake = new ClaudeBillingPolicy({ home: dirs.base });
+  const { fingerprint } = await fake.inspect({ executable: join(ROOT, "scripts", "fixtures", "fake-claude.mjs"), env: { PATH: process.env.PATH }, cwd: project });
+  mkdirSync(join(dirs.userData, "billing"), { recursive: true });
+  writeFileSync(join(dirs.userData, "billing", "claude.json"), JSON.stringify({ fingerprint, confirmedAt: new Date().toISOString() }));
   app = await launch(dirs, { folder: project, env: { MATEIDE_AUTONOMOUS: "1", PATH: shim("fake", join(ROOT, "scripts", "fixtures", "fake-claude.mjs")), FAKE_CLAUDE_ANSWERS: JSON.stringify(ANSWERS), FAKE_CLAUDE_FILES: JSON.stringify({ "src/main.py": "def add(a, b):\n    return a + b\n" }) } });
   await tap('nav button[data-section="autonomous"]');
   await ready();
+  assert.ok(await app.waitFor(() => document.body.innerText.includes("desactivados, confirmado por vos"), 30_000), "billing panel");
+  assert.ok((await text()).includes("Max 5x"), "plan shown");
+  assert.ok(!(await text()).includes("USD por llamada"), "no USD budget");
+  await shot("08-simulated-native-terminal-billing");
+  await press("Instalar agentes y skills en el proyecto");
+  assert.ok(await app.waitFor(() => document.body.innerText.includes("Instalado:"), 15_000), "native install");
+  await shot("09-simulated-native-installed");
   await app.fill(".auto-field textarea", "add numbers");
   await app.settle();
   await press("Iniciar");
   assert.ok(await app.waitFor(() => !!document.querySelector('[role="alertdialog"]'), 30_000), `permission dialog; screen: ${(await text()).slice(0, 600)}`);
-  await shot("08-simulated-permission-dialog");
+  await shot("10-simulated-permission-dialog");
   await press("Permitir en esta ejecución", '[role="alertdialog"]');
   await sleep(2000);
   await scroll(".usage-cards");
-  await shot("09-simulated-autonomous-run");
+  await shot("11-simulated-autonomous-run");
   console.log(`\nwizard and settings validated; captures in artifacts/screenshots/multi-provider`);
 } finally {
   await app?.close();

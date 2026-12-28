@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { claudeGate } from "../billing/claudeGate.ts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
@@ -6,7 +7,7 @@ import { join } from "node:path";
 import { app, type WebContents } from "electron";
 import type { AssistantConversation, AssistantEvent, AssistantMessage, AssistantSummary } from "../shared";
 import { t, getLang } from "../i18n/index.ts";
-import { childEnv, resolveTool, spawnable } from "./env";
+import { resolveTool, spawnable } from "./env";
 
 // "Asistente": a chat about the opened repo (how it is built, where something lives, how to run or change it).
 // Every answer is a `claude -p` run with the repo as working directory, so the code, CLAUDE.md, .claude/ and the docs are
@@ -120,11 +121,13 @@ export function stopAssistant(): void {
   for (const id of [...running.keys()]) assistantStop(id);
 }
 
-export function assistantSend(sender: WebContents, root: string, convId: string | null, text: string): { convId: string } | { error: string } {
+export async function assistantSend(sender: WebContents, root: string, convId: string | null, text: string): Promise<{ convId: string } | { error: string }> {
   const claude = resolveClaude();
   if (!claude) return { error: t("No se encontró la CLI de Claude Code (claude) en el PATH.") };
   const question = text.trim();
   if (!question) return { error: t("Escribí una pregunta.") };
+  const gate = await claudeGate(root);
+  if (!gate.ok) return { error: gate.error };
 
   const all = read(root);
   let conv = convId ? all.find((c) => c.id === convId) : undefined;
@@ -160,7 +163,7 @@ export function assistantSend(sender: WebContents, root: string, convId: string 
 
   const args = ["-p", question, "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--append-system-prompt", SYSTEM(root), "--allowedTools", ...TOOLS_ALLOWED, "--disallowedTools", ...TOOLS_DENIED, "--permission-mode", "dontAsk", resume ? "--resume" : "--session-id", sessionId];
   const run = spawnable(claude, args);
-  const child = spawn(run.file, run.args, { cwd: root, env: childEnv({ NO_COLOR: "1" }), stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(run.file, run.args, { cwd: root, env: { ...gate.env, NO_COLOR: "1" }, stdio: ["ignore", "pipe", "pipe"] });
   const state = { child, stopped: false };
   running.set(id, state);
 

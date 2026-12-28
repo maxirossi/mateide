@@ -7,6 +7,7 @@ import { EXTERNAL_PROVIDERS, PROVIDER_NAMES } from "../autonomous/providers/conf
 import type { ProjectAI } from "../main/providers.ts";
 import { AISettings } from "./AISettings";
 import { STATE, useProviders } from "./ProviderCards";
+import { ClaudeNative, useBilling } from "./ClaudeBilling";
 import { t } from "../i18n/index.ts";
 import { useLang } from "../i18n/useLang.ts";
 import { AppSelect } from "./AppSelect";
@@ -26,6 +27,7 @@ function describe(e: RunEvent): string {
     case "run.started": return t("Ejecución iniciada");
     case "run.paused": return t("En pausa");
     case "run.resumed": return t("Reanudada");
+    case "run.paused_usage_limit": return t("Pausada por límite del plan");
     case "run.interrupted": return t("La ejecución se interrumpió");
     case "run.completed": return t("Ejecución completada: {tests} tests, {tokens} tokens", { tests: v("tests"), tokens: v("tokens") });
     case "run.failed":
@@ -117,7 +119,6 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
   const [claudeModel, setClaudeModel] = useState("default");
   const [maxTurns, setMaxTurns] = useState("20");
   const [tokenBudget, setTokenBudget] = useState("600000");
-  const [maxUsd, setMaxUsd] = useState("");
   const [project, setProject] = useState<ProjectAI | null>(null);
   const [settings, setSettings] = useState(false);
   const [saved, setSaved] = useState(0);
@@ -202,15 +203,16 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
   const overrides = project?.config?.agents ?? {};
   const used = [provider, ...Object.values(overrides).map((o) => o.provider)];
   const authorized = used.every((p) => !EXTERNAL_PROVIDERS.includes(p) || !!project?.authorized.includes(p));
+  const billing = useBilling(workspace);
   const providerReady = used.every((p) => (p === "ollama" ? !!status?.ollama.ok : claude?.state === "AVAILABLE"));
   const chosenModel = provider === "ollama" ? model : claudeModel;
-  const ready = providerReady && authorized && !!status?.sandbox.ok && !!chosenModel && !!workspace && !!prompt.trim() && !active;
+  const ready = providerReady && authorized && (!used.includes("claude-code") || !!billing.report?.allowed) && !!status?.sandbox.ok && !!chosenModel && !!workspace && !!prompt.trim() && !active;
 
   const start = async () => {
     setError(null);
     const res = await window.mate.aiStart(provider === "ollama"
       ? { prompt, workspace, provider, model, numCtx: Number(numCtx), overrides }
-      : { prompt, workspace, provider, model: claudeModel, overrides, maxTurns: Number(maxTurns), tokenBudget: Number(tokenBudget), ...(Number(maxUsd) > 0 && { maxBudgetUsd: Number(maxUsd) }) });
+      : { prompt, workspace, provider, model: claudeModel, overrides, maxTurns: Number(maxTurns), tokenBudget: Number(tokenBudget) });
     if (!res.ok) return setError(res.error);
     setRunId(res.runId);
     setDetail(null);
@@ -253,7 +255,10 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
         </div>
       </div>
 
+      <ClaudeNative workspace={workspace} billing={billing} />
+
       <div className="card pad">
+        <p><b>{t("Loop automático de MateIDE")}</b> <span className="badge">{t("Alternativa experimental")}</span></p>
         {used.includes("ollama") && (
           <div className="auto-row">
             <span className={status?.ollama.ok ? "auto-ok" : "auto-bad"}>●</span>
@@ -302,7 +307,6 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
               </AppSelect>
               <label className="small">{t("Turnos máximos")} <input type="number" min={2} max={60} value={maxTurns} onChange={(e) => setMaxTurns(e.target.value)} /></label>
               <label className="small">{t("Presupuesto de tokens")} <input type="number" min={10000} step={10000} value={tokenBudget} onChange={(e) => setTokenBudget(e.target.value)} /></label>
-              <label className="small">{t("Tope en USD por llamada")} <input type="number" min={0} step={0.5} value={maxUsd} placeholder="—" onChange={(e) => setMaxUsd(e.target.value)} /></label>
             </>
           )}
           <button className="auto-start" disabled={!ready} onClick={() => void start()}>{t("Iniciar")}</button>
@@ -338,16 +342,17 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
         <>
           <div className="card pad">
             <div className="usage-head">
-              <div><b className="mono">{run.status}</b> <span className="badge">{PROVIDER_NAMES[run.provider ?? "ollama"]} · {run.model}</span> <span className="muted small auto-wrap">{run.workspacePath}</span></div>
+              <div><b className="mono">{run.status === "paused_usage_limit" ? "PAUSED_USAGE_LIMIT" : run.status}</b> <span className="badge">{PROVIDER_NAMES[run.provider ?? "ollama"]} · {run.model}</span> <span className="muted small auto-wrap">{run.workspacePath}</span></div>
               <div className="auto-row">
                 {active && run.status !== "paused" && <button onClick={() => void window.mate.aiPause(run.id)}>{t("Pausar")}</button>}
-                {(run.status === "paused" || run.status === "interrupted") && <button onClick={() => void resume()}>{t("Reanudar")}</button>}
-                {(active || run.status === "interrupted") && <button onClick={() => void window.mate.aiCancel(run.id).then(() => refresh(run.id))}>{t("Cancelar")}</button>}
+                {(run.status === "paused" || run.status === "interrupted" || run.status === "paused_usage_limit") && <button onClick={() => void resume()}>{t("Reanudar")}</button>}
+                {(active || run.status === "interrupted" || run.status === "paused_usage_limit") && <button onClick={() => void window.mate.aiCancel(run.id).then(() => refresh(run.id))}>{t("Cancelar")}</button>}
                 {!active && detail.live?.lastCheckpoint && <button onClick={() => void window.mate.aiRestore(run.id).then((r) => setError(r.ok ? "" : r.error))}>{t("Restaurar punto de control")}</button>}
                 <button onClick={() => void window.mate.aiOpen(run.id)}>{t("Abrir el proyecto")}</button>
               </div>
             </div>
             <p className="muted small auto-wrap">{run.prompt}</p>
+            {run.status === "paused_usage_limit" && <p className="small auto-wrap">{t("Se alcanzó el límite de tu plan. El estado quedó guardado; reanudá cuando se renueve la cuota. No se habilita ningún cobro.")} {String(detail.events.filter((e) => e.type === "run.paused_usage_limit").at(-1)?.data.detail ?? "")}</p>}
             <p className="small">{t("Tokens: {in} de entrada + {out} de salida = {total}. Quedan {left} del presupuesto.", { in: detail.usage.total.inputTokens, out: detail.usage.total.outputTokens, total: detail.usage.total.totalTokens, left: Math.max(0, detail.tokenBudget - detail.usage.total.totalTokens) })}{detail.usage.total.estimatedTokens > 0 ? ` ${t("({n} estimados)", { n: detail.usage.total.estimatedTokens })}` : ""}{detail.usage.total.tokensPerSecond ? ` · ${detail.usage.total.tokensPerSecond} tok/s` : ""}</p>
           </div>
 
@@ -362,7 +367,10 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
                     [t("Estrategia"), detail.live.strategy ?? "—"],
                     [t("Herramientas ejecutadas"), String(events.filter((e) => ["tool.completed", "tool.failed", "execution.tool_completed"].includes(e.type)).length)],
                     [t("Pasos entre agentes"), events.filter((e) => e.type === "agent.started").map((e) => agentName(e.agentId).replace("Mate ", "")).filter((name, i, all) => name !== all[i - 1]).slice(-8).join(" → ") || "—"],
-                    [t("Costo informado por el proveedor"), detail.usage.total.reportedCostUsd == null ? t("no disponible") : t("{usd} USD (equivalente; no es necesariamente lo facturado)", { usd: detail.usage.total.reportedCostUsd.toFixed(3) })],
+                    [t("Costo equivalente de API (referencia, no es gasto)"), detail.usage.total.reportedCostUsd == null ? t("no disponible") : t("{usd} USD", { usd: detail.usage.total.reportedCostUsd.toFixed(3) })],
+                    [t("Gasto real facturado"), t("no lo informa la CLI")],
+                    [t("Ejecuciones de Claude"), String(detail.usage.total.requests)],
+                    [t("Uso de cuota"), (() => { const q = events.filter((e) => typeof e.data.quotaUsed === "number").at(-1)?.data; const used = Number(q?.quotaUsed); return q ? `${Math.round(used * (used <= 1 ? 100 : 1))}% · ${q.quotaWindow}` : t("no disponible"); })()],
                     [t("Tokens leídos de caché"), detail.usage.total.cacheReadTokens ? String(detail.usage.total.cacheReadTokens) : "—"],
                     [t("Requisitos cumplidos"), `${detail.live.requirementsPassed}/${detail.live.requirementsTotal}`],
                     [t("Tests"), t("{a} pasan · {b} fallan", { a: detail.live.testsPassed, b: detail.live.testsFailed })],

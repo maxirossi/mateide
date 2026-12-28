@@ -10,7 +10,7 @@ export interface ChatMessage { role: "system" | "user" | "assistant"; content: s
 export interface ChatRequest {
   model: string; messages: ChatMessage[]; format?: Schema; params: InferenceParams; signal: AbortSignal;
   /** Only agent runtimes use it: who is asking, where, and where to report. */
-  execution?: { runId: string; taskId: string | null; agentId: string; cwd: string; maxBudgetUsd?: number; onEvent?: (e: AgentExecutionEvent) => void };
+  execution?: { runId: string; taskId: string | null; agentId: string; cwd: string; onEvent?: (e: AgentExecutionEvent) => void };
 }
 /** null = not reported by the provider. */
 export interface ProviderMetrics {
@@ -42,7 +42,7 @@ export interface InferenceProvider {
 }
 
 export class ProviderError extends Error {
-  code: "unavailable" | "model" | "cloud_model" | "context_overflow" | "incomplete" | "request" | "rate_limited";
+  code: "unavailable" | "model" | "cloud_model" | "context_overflow" | "incomplete" | "request" | "rate_limited" | "billing";
   /** Partial output, when the stream broke midway. */
   partial: string;
   constructor(code: ProviderError["code"], message: string, partial = "") {

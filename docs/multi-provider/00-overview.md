@@ -7,6 +7,11 @@ archivos que se le asignan.
 Estado al 2026-12-28: probado con un CLI de Claude **simulado** y con la detección real. No se hizo ninguna inferencia
 real con Claude ni con Ollama con este código.
 
+La modalidad principal es la [terminal nativa](13-native-terminal.md); el loop con `claude -p` queda como alternativa
+experimental. Las dos usan solo la suscripción ([12](12-billing-policy.md)). Según
+[Anthropic](https://support.claude.com/es/articles/15036540-usa-el-claude-agent-sdk-con-tu-plan-de-claude), con la sesión de
+un plan `claude -p` descuenta de los límites de la suscripción.
+
 ## Antes de distribuir MateIDE
 
 La documentación legal de Claude Code (https://code.claude.com/docs/en/legal-and-compliance) indica que los productos de

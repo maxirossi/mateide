@@ -7,6 +7,12 @@ import type { ProviderCard } from "../main/providers.ts";
 import { t } from "../i18n/index.ts";
 import { AppSelect } from "./AppSelect";
 import { openTerminalAt } from "./workspaceActions";
+import { BillingPanel, useBilling } from "./ClaudeBilling";
+
+function ClaudeCardBilling() {
+  const billing = useBilling("");
+  return <BillingPanel cwd="" billing={billing} />;
+}
 
 export const STATE: Record<ProviderState, () => string> = {
   NOT_INSTALLED: () => t("No instalado"),
@@ -73,6 +79,7 @@ export function ProviderCards({ cards, busy, refresh, value, onChange, allowNone
             </span>
             {shown === c.id && (
               <div className="small">
+                {c.id === "claude-code" && c.state === "AVAILABLE" && <ClaudeCardBilling />}
                 <p className="auto-wrap">{STATE[c.state]()}</p>
                 {c.state !== "AVAILABLE" && <p className="muted auto-wrap">{t("Detalle técnico")}: {c.detail}</p>}
                 {c.executable && <p className="muted mono auto-wrap">{c.executable}</p>}

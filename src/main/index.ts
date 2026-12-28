@@ -36,6 +36,8 @@ import { adoptWorkspace, archiveWorkspace, createWorkspace, diagnoseWorkspace, k
 import { nextZoom, savedZoom, zoomAction } from "./zoom";
 import { checkForUpdates, startUpdates } from "./updater";
 import { registerAutonomous, shutdownAutonomous } from "./autonomous";
+import { isManagedClaudeCommand, refusalCommand } from "../billing/claudeGate.ts";
+import { managedClaude, registerBilling } from "./billing";
 import { registerProjects } from "./projects";
 import { registerProviders } from "./providers";
 import { createTerminal, foreground, killAll, killOwned, killTerminal, npmScripts, resizeTerminal, writeTerminal } from "./terminal";
@@ -227,6 +229,7 @@ app.whenReady().then(async () => {
   ipcMain.handle("lang:set", (_e, value) => changeLang(toLang(value)));
   registerAutonomous({ enabled: autonomousEnabled, openFolder: (dir) => openFolder(dir) });
   registerProviders();
+  registerBilling();
   registerProjects({ enableAutonomous: () => writeSettings({ ai: { autonomousMode: { enabled: true } } }) });
   installMenu();
   if (process.platform === "darwin") app.dock?.setIcon(ICON);
@@ -439,9 +442,12 @@ app.whenReady().then(async () => {
         guarded.delete(owner);
       });
     }
-    return createTerminal(e.sender.id, req, (ev) => {
-      if (!e.sender.isDestroyed()) e.sender.send("term:event", ev);
-    });
+    const open = (request: typeof req) =>
+      createTerminal(e.sender.id, request, (ev) => {
+        if (!e.sender.isDestroyed()) e.sender.send("term:event", ev);
+      });
+    if (!isManagedClaudeCommand(req?.command)) return open(req);
+    return managedClaude(req.cwd).then((error) => open(error ? { ...req, command: refusalCommand(error) } : req));
   });
   ipcMain.handle("term:write", (e, id, data) => writeTerminal(e.sender.id, String(id), data));
   ipcMain.handle("term:resize", (e, id, cols, rows) => resizeTerminal(e.sender.id, String(id), Number(cols), Number(rows)));

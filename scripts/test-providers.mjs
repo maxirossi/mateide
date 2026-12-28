@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ClaudeBillingPolicy } from "../src/billing/claudeBillingPolicy.ts";
 import { Engine } from "../src/autonomous/engine.ts";
 import { ProviderError } from "../src/autonomous/ollama.ts";
 import { ClaudeCodeProvider, claudeArgs } from "../src/autonomous/providers/claude-cli.ts";
@@ -25,6 +26,7 @@ if (!(await sandbox.probe()).ok) {
 
 const FAKE = fileURLToPath(new URL("./fixtures/fake-claude.mjs", import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), "mate-providers-"));
+for (const k of Object.keys(process.env)) if (/^(ANTHROPIC_|CLAUDE_CODE_|CLAUDE_CONFIG|AWS_BEARER)/.test(k)) delete process.env[k];
 let n = 0;
 let dirs = 0;
 const folder = () => {
@@ -33,7 +35,8 @@ const folder = () => {
   return d;
 };
 const test = async (name, fn) => {
-  for (const k of ["FAKE_CLAUDE", "FAKE_CLAUDE_LOG", "FAKE_CLAUDE_FILES", "FAKE_CLAUDE_ANSWERS"]) delete process.env[k];
+  for (const k of ["FAKE_CLAUDE", "FAKE_CLAUDE_LOG", "FAKE_CLAUDE_FILES", "FAKE_CLAUDE_ANSWERS", "FAKE_CLAUDE_AUTH"]) delete process.env[k];
+  await confirmBilling();
   await fn();
   console.log(`ok  ${name}`);
   n++;
@@ -52,7 +55,10 @@ const script = (code = good) => {
   return () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
 };
 
-const claude = () => new ClaudeCodeProvider({ executable: FAKE });
+// A confirmed subscription, with nothing of the real user's configuration.
+const billing = new ClaudeBillingPolicy({ file: join(tmp, "billing.json"), home: join(tmp, "home"), managedSettings: join(tmp, "none.json") });
+const confirmBilling = async () => billing.confirm((await billing.inspect({ executable: FAKE, env: process.env, cwd: tmp })).fingerprint);
+const claude = () => new ClaudeCodeProvider({ executable: FAKE, billing });
 function ollama(overrides = {}) {
   const asked = [];
   return {
@@ -175,7 +181,45 @@ await test("12-15 crash, cancellation, timeout and usage limit end the execution
   assert.equal((await last("rate-limit")).type, "execution.rate_limited");
   process.env.FAKE_CLAUDE = "rate-limit";
   const limited = await run();
-  assert.deepEqual([limited.run.status, limited.run.reason], ["blocked", "rate_limited"], limited.why());
+  assert.deepEqual([limited.run.status, limited.run.reason], ["paused_usage_limit", "rate_limited"], limited.why());
+});
+
+await test("plan quota: pause with a checkpoint, no other provider, resume after renewal", async () => {
+  script();
+  process.env.FAKE_CLAUDE = "rate-limit";
+  const local = ollama();
+  const paused = await run({ provider: local });
+  assert.equal(paused.run.status, "paused_usage_limit", paused.why());
+  assert.equal(paused.run.endedAt, null, "not finished");
+  assert.equal(local.asked.length, 0, "no fallback");
+  const [event] = paused.of("run.paused_usage_limit");
+  assert.equal(event.data.lastAgent, "mate-planner");
+  assert.match(event.data.detail, /Resets at 2027-/);
+  delete process.env.FAKE_CLAUDE;
+  // A resume the billing policy refuses leaves the run waiting, not finished.
+  billing.revoke();
+  assert.ok(paused.engine.resume(paused.started.runId).ok);
+  await paused.engine.wait();
+  assert.equal(paused.engine.detail(paused.started.runId).run.status, "paused_usage_limit");
+  await confirmBilling();
+  assert.ok(paused.engine.resume(paused.started.runId).ok);
+  await paused.engine.wait();
+  const after = paused.engine.detail(paused.started.runId);
+  assert.equal(after.run.status, "completed", `${after.run.reason} ${after.run.summary?.detail}`);
+});
+
+await test("billing: nothing runs unconfirmed, and usage credits or an API key reported mid-run stop it", async () => {
+  script();
+  billing.revoke();
+  const unconfirmed = await run();
+  assert.deepEqual([unconfirmed.run.status, unconfirmed.run.reason], ["blocked", "billing_blocked"], unconfirmed.why());
+  for (const mode of ["overage", "api-key-init"]) {
+    await confirmBilling();
+    process.env.FAKE_CLAUDE = mode;
+    const end = (await collect(claude().execute(request(), AbortSignal.timeout(20_000)))).at(-1);
+    assert.equal(end.payload.code, "billing", mode);
+    assert.equal((await claude().execute(request(), new AbortController().signal)[Symbol.asyncIterator]().next()).value.payload.code, "billing", "the confirmation was dropped");
+  }
 });
 
 await test("arguments: confined, no permission bypass, no shell, prompt off the command line", async () => {

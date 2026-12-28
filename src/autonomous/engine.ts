@@ -65,7 +65,7 @@ export interface EngineDeps {
   preflight?: typeof runPreflight;
 }
 
-interface ExternalLimits { maxTurns: number; maxBudgetUsd?: number }
+interface ExternalLimits { maxTurns: number }
 /** What params_json holds. Runs recorded before providers existed have none of the last three. */
 type StoredParams = InferenceParams & { provider?: ProviderId; overrides?: Record<string, AgentOverride>; external?: ExternalLimits & { tokenBudget: number } };
 
@@ -73,6 +73,8 @@ type StoredParams = InferenceParams & { provider?: ProviderId; overrides?: Recor
 const EXTERNAL_DEFAULTS = { maxTurns: 20, tokenBudget: 600_000 };
 const EXTERNAL_PARAMS = { numCtx: 100_000, numPredict: 16_000 };
 const clamp = (value: unknown, fallback: number, min: number, max: number) => (typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback);
+
+const RESUMABLE: readonly RunStatus[] = ["interrupted", "paused_usage_limit"];
 
 class Stop extends Error {
   status: "failed" | "blocked" | "cancelled";
@@ -85,6 +87,9 @@ class Stop extends Error {
 }
 
 interface Active {
+  /** This attempt is a resume after running out of quota. */
+  fromQuota?: boolean;
+  lastAgent?: AgentProfile["id"];
   runId: string;
   root: string;
   wsId: string;
@@ -391,7 +396,7 @@ export class Engine {
         return { ok: false, error: `${PROVIDER_NAMES[id]} is an external service and this folder is not authorized to be sent to it.` };
       }
     }
-    const external = { maxTurns: clamp(req.maxTurns, EXTERNAL_DEFAULTS.maxTurns, 2, 60), tokenBudget: clamp(req.tokenBudget, EXTERNAL_DEFAULTS.tokenBudget, 10_000, 10_000_000), ...(typeof req.maxBudgetUsd === "number" && req.maxBudgetUsd > 0 && { maxBudgetUsd: Math.min(100, req.maxBudgetUsd) }) };
+    const external = { maxTurns: clamp(req.maxTurns, EXTERNAL_DEFAULTS.maxTurns, 2, 60), tokenBudget: clamp(req.tokenBudget, EXTERNAL_DEFAULTS.tokenBudget, 10_000, 10_000_000) };
     const params: InferenceParams = { ...DEFAULT_PARAMS, ...this.deps.params };
     if (Number.isInteger(req.numCtx)) params.numCtx = Math.min(32_768, Math.max(2048, req.numCtx!));
     if (isWebRequest(prompt)) Object.assign(params, WEB_PARAMS);
@@ -456,11 +461,12 @@ export class Engine {
       return { ok: true };
     }
     const run = this.store.getRun(runId);
-    if (!run || run.status !== "interrupted") return { ok: false, error: "Only interrupted or paused runs can be resumed." };
+    if (!run || !RESUMABLE.includes(run.status)) return { ok: false, error: "Only interrupted or paused runs can be resumed." };
     const ws = validateWorkspace(run.workspacePath, this.forbidden(), false, this.deps.home);
     if (!ws.ok || ws.root !== run.workspacePath) return { ok: false, error: "The workspace of the run is no longer available." };
     this.store.requeueInterrupted(runId);
     this.launch(run);
+    this.active!.fromQuota = run.status === "paused_usage_limit";
     return { ok: true };
   }
 
@@ -477,7 +483,7 @@ export class Engine {
       a.wake?.();
       return true;
     }
-    if (this.store.getRun(runId)?.status !== "interrupted") return false;
+    if (!RESUMABLE.includes(this.store.getRun(runId)?.status as RunStatus)) return false;
     this.store.setRunStatus(runId, "cancelled", "cancelled_by_user");
     this.emit("run.cancelled", runId, {});
     return true;
@@ -577,7 +583,7 @@ export class Engine {
     mkdirSync(testsDir, { recursive: true, mode: 0o700 });
     const a: Active = {
       runId: run.id, root: run.workspacePath, wsId: run.workspaceId, model: run.model, requirement: run.prompt, params, provider: provider ?? "ollama", overrides: overrides ?? {}, testsDir,
-      controller: new AbortController(), since: Date.now(), previousMs: run.activeMs, waitMs: 0, pausedMs: 0, paused: false, wake: null, pending: null, invalid: 0, taskId: null, evidence: null, interrupting: false, contract: this.store.contract<RequirementContract>(run.id) ?? buildContract(run.prompt), state: this.store.progress<{ state: RunState }>(run.id).at(-1)?.state ?? freshState(), known: new Map(), order: [], execRoot: null, overheat: null, external: { maxTurns: external?.maxTurns ?? EXTERNAL_DEFAULTS.maxTurns, maxBudgetUsd: external?.maxBudgetUsd }, web: isWebRequest(run.prompt),
+      controller: new AbortController(), since: Date.now(), previousMs: run.activeMs, waitMs: 0, pausedMs: 0, paused: false, wake: null, pending: null, invalid: 0, taskId: null, evidence: null, interrupting: false, contract: this.store.contract<RequirementContract>(run.id) ?? buildContract(run.prompt), state: this.store.progress<{ state: RunState }>(run.id).at(-1)?.state ?? freshState(), known: new Map(), order: [], execRoot: null, overheat: null, external: { maxTurns: external?.maxTurns ?? EXTERNAL_DEFAULTS.maxTurns }, web: isWebRequest(run.prompt),
       done: Promise.resolve(), limits: this.limits, project: this.projectAt(run.workspacePath),
     };
     if (a.project?.profile === "extended") a.limits = { ...this.limits, maxCorrections: 16, maxLlmRequests: 60, tokenBudget: 100_000 };
@@ -619,7 +625,7 @@ export class Engine {
         try {
           await this.providerFor(id).assertLocalModel(model, a.controller.signal);
         } catch (e) {
-          if (e instanceof ProviderError) throw new Stop("blocked", e.code === "cloud_model" ? "cloud_model" : "model_unavailable", e.message);
+          if (e instanceof ProviderError) throw new Stop("blocked", e.code === "cloud_model" ? "cloud_model" : e.code === "billing" ? "billing_blocked" : "model_unavailable", e.message);
           throw e;
         }
       }
@@ -642,6 +648,8 @@ export class Engine {
       if (a.overheat) return this.finish(a, "blocked", "thermal_critical", a.overheat.temperature === null ? "The CPU temperature cannot be read." : `The CPU reached ${a.overheat.temperature} °C. Check the cooling before starting again.`);
       if (a.interrupting) return this.interrupt(a);
       if (a.controller.signal.aborted) return this.finish(a, "cancelled", "cancelled_by_user", "");
+      // Out of quota is not an end: the run waits, whole, until the person resumes it. So does a resume the billing policy refuses.
+      if (e instanceof Stop && (e.reason === "rate_limited" || (e.reason === "billing_blocked" && a.fromQuota))) return this.pauseForQuota(a, e.message);
       if (e instanceof Stop) return this.finish(a, e.status, e.reason, e.message);
       if (e instanceof IsolationError) return this.finish(a, "blocked", "isolation_unavailable", e.message);
       if (e instanceof ContextOverflowError) return this.finish(a, "failed", "context_overflow", e.message);
@@ -655,6 +663,17 @@ export class Engine {
     this.store.saveRunProgress(a.runId, this.activeMs(a), null);
     this.store.recover();
     this.emit("run.interrupted", a.runId, {});
+  }
+
+  private pauseForQuota(a: Active, detail: string) {
+    a.pending = null;
+    this.permissions.endRun(a.runId);
+    this.store.saveRunProgress(a.runId, this.activeMs(a), null);
+    const tasks = this.store.tasks(a.runId);
+    const waiting = tasks.filter((t) => t.status !== "passed").map((t) => t.title);
+    this.store.setRunStatus(a.runId, "paused_usage_limit", "rate_limited");
+    this.store.addMessage(a.runId, a.taskId, "mate-orchestrator", "summary", `paused_usage_limit (${a.lastAgent ?? "mate-orchestrator"}): ${short(detail, 300)} Pending: ${waiting.join(", ") || "planning"}`);
+    this.emit("run.paused_usage_limit", a.runId, { detail: short(detail, 400), lastAgent: a.lastAgent ?? null, pending: waiting.length, tasks: `${tasks.length - waiting.length}/${tasks.length}` }, { agentId: "mate-orchestrator" });
   }
 
   private finish(a: Active, status: "completed" | "failed" | "blocked" | "cancelled", reason: string | null, detail: string) {
@@ -800,12 +819,14 @@ export class Engine {
     const u = e.payload.usage;
     this.emit(e.type, a.runId, {
       providerId: e.providerId, detail: short(e.payload.detail ?? "", 200), tool: e.payload.tool ?? null, target: short(e.payload.target ?? "", 200),
+      ...(e.payload.quota && { quotaUsed: e.payload.quota.utilization, quotaWindow: e.payload.quota.window }),
       ...(u && { inputTokens: u.inputTokens, outputTokens: u.outputTokens, cacheReadTokens: u.cacheReadTokens, turns: u.turns }),
     }, { taskId: e.taskId, agentId: e.agentId });
   }
 
   /** One structured request, retried while the answer is unusable. Every attempt is budgeted and accounted. */
   private async ask<T>(a: Active, agent: AgentProfile, taskId: string | null, parts: ContextParts, format: Schema | undefined, parse: (text: string) => Parsed<T> | Promise<Parsed<T>>, warmth = 0, native?: { cwd: string }): Promise<T> {
+    a.lastAgent = agent.id;
     let complaint = "";
     for (;;) {
       await this.gate(a);
@@ -848,11 +869,11 @@ export class Engine {
             const started = Date.now();
             const done = await finalEvent(route.provider.execute!({
               runId: a.runId, taskId, agentId: agent.id, attemptId: null, cwd: native.cwd, system: built.messages[0].content, prompt: built.messages[1].content,
-              model: route.model, tools: WRITE_TOOLS, maxTurns: a.external.maxTurns, maxBudgetUsd: a.external.maxBudgetUsd,
+              model: route.model, tools: WRITE_TOOLS, maxTurns: a.external.maxTurns,
             }, signal), onEvent, signal);
             reply = { content: done.payload.text ?? "", doneReason: "stop", metrics: metricsOf(done.payload.usage, Date.now() - started) };
           } else {
-            reply = await route.provider.chat({ model: usage.model, messages: built.messages, format, params, signal, execution: { runId: a.runId, taskId, agentId: agent.id, cwd: scratch!, maxBudgetUsd: a.external.maxBudgetUsd, onEvent } });
+            reply = await route.provider.chat({ model: usage.model, messages: built.messages, format, params, signal, execution: { runId: a.runId, taskId, agentId: agent.id, cwd: scratch!, onEvent } });
           }
         } finally {
           if (scratch) rmSync(scratch, { recursive: true, force: true });
@@ -872,6 +893,7 @@ export class Engine {
         if (!(e instanceof ProviderError)) throw e;
         if (e.code === "context_overflow") throw new ContextOverflowError(e.message);
         if (e.code === "rate_limited") throw new Stop("blocked", "rate_limited", e.message);
+        if (e.code === "billing") throw new Stop("blocked", "billing_blocked", e.message);
         if (e.code !== "incomplete") throw new Stop("blocked", e.code === "cloud_model" ? "cloud_model" : "model_unavailable", e.message);
         complaint = this.invalidAnswer(a, agent, e.message);
         continue;

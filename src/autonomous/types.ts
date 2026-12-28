@@ -1,6 +1,6 @@
 // Contracts of the autonomous development engine. Pure types and constants: imported by the engine, main and the renderer.
 
-export type RunStatus = "created" | "planning" | "running" | "waiting_permission" | "paused" | "validating" | "completed" | "failed" | "blocked" | "cancelled" | "interrupted";
+export type RunStatus = "created" | "planning" | "running" | "waiting_permission" | "paused" | "validating" | "completed" | "failed" | "blocked" | "cancelled" | "interrupted" | "paused_usage_limit";
 export type TaskStatus = "pending" | "ready" | "assigned" | "running" | "waiting_permission" | "awaiting_qa" | "passed" | "failed" | "retrying" | "blocked" | "cancelled";
 
 /** Runs that hold their workspace: a second one on the same folder is refused. */
@@ -82,7 +82,7 @@ export interface InferenceParams { numCtx: number; numThread: number; temperatur
 export const DEFAULT_PARAMS: InferenceParams = { numCtx: 4096, numThread: 4, temperature: 0.1, numPredict: 1536 };
 
 export type EventType =
-  | "run.created" | "contract.created" | "agent.selected" | "checkpoint.saved" | "checkpoint.restored" | "run.started" | "run.paused" | "run.resumed" | "run.completed" | "run.failed" | "run.cancelled" | "run.blocked" | "run.interrupted"
+  | "run.created" | "contract.created" | "agent.selected" | "checkpoint.saved" | "checkpoint.restored" | "run.started" | "run.paused" | "run.resumed" | "run.completed" | "run.failed" | "run.cancelled" | "run.blocked" | "run.interrupted" | "run.paused_usage_limit"
   | "agent.started" | "agent.completed"
   | "task.created" | "task.assigned" | "task.completed" | "task.failed" | "task.retrying"
   | "tool.requested" | "tool.started" | "tool.completed" | "tool.failed"
@@ -203,6 +203,6 @@ export interface StartRunRequest {
   provider?: ProviderId;
   overrides?: Record<string, { provider: ProviderId; model: string }>;
   /** Limits for an external provider. */
-  maxTurns?: number; tokenBudget?: number; maxBudgetUsd?: number;
+  maxTurns?: number; tokenBudget?: number;
 }
 export type AiResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };

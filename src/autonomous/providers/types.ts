@@ -76,7 +76,6 @@ export interface AgentExecutionRequest {
   tools: readonly string[];
   schema?: object;
   maxTurns: number;
-  maxBudgetUsd?: number;
 }
 
 export interface AgentExecutionEvent {
@@ -87,7 +86,7 @@ export interface AgentExecutionEvent {
   timestamp: string;
   type: ExecutionEventType;
   /** A summary: never file contents, never private reasoning. */
-  payload: { detail?: string; tool?: string; target?: string; usage?: ExecutionUsage; text?: string; structured?: unknown };
+  payload: { code?: "billing"; resetsAt?: string; quota?: { utilization: number; window: string }; detail?: string; tool?: string; target?: string; usage?: ExecutionUsage; text?: string; structured?: unknown };
 }
 
 export interface AgentExecutionProvider {

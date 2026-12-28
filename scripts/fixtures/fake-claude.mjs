@@ -4,6 +4,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
+// FAKE_CLAUDE_AUTH overrides fields of `auth status` (JSON).
 const mode = process.env.FAKE_CLAUDE ?? "ok";
 const args = process.argv.slice(2);
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
@@ -11,14 +12,18 @@ const flags = "--output-format --json-schema --append-system-prompt --tools --al
 
 if (args[0] === "--version") console.log("2.1.999 (Claude Code)");
 else if (args[0] === "--help") console.log(mode === "old" ? "--output-format --model" : flags);
-else if (args[0] === "auth") console.log(JSON.stringify({ loggedIn: mode !== "logged-out", authMethod: "claude.ai", email: "someone@example.com" }));
+else if (args[0] === "auth") console.log(JSON.stringify({ loggedIn: mode !== "logged-out", authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "max", planTier: "max_5x", email: "someone@example.com", ...JSON.parse(process.env.FAKE_CLAUDE_AUTH ?? "{}") }));
 else {
   let prompt = "";
   for await (const chunk of process.stdin) prompt += chunk;
   const session = `session-${process.pid}`;
   if (process.env.FAKE_CLAUDE_LOG) appendFileSync(process.env.FAKE_CLAUDE_LOG, `${JSON.stringify({ args, cwd: process.cwd(), prompt, session })}\n`);
   const send = (event) => process.stdout.write(`${JSON.stringify({ session_id: session, ...event })}\n`);
-  send({ type: "system", subtype: "init", model: "fake-model" });
+  send({ type: "system", subtype: "init", model: "fake-model", apiKeySource: mode === "api-key-init" ? "ANTHROPIC_API_KEY" : "none" });
+  if (mode === "overage") {
+    send({ type: "rate_limit_event", rate_limit_info: { status: "allowed_warning", overageEnabled: true, utilization: 0.9 } });
+    await new Promise(() => setInterval(() => {}, 1000));
+  }
   if (mode === "hang") await new Promise(() => setInterval(() => {}, 1000));
   if (mode === "crash") {
     process.stderr.write("boom\n");
@@ -27,7 +32,7 @@ else {
   const usage = { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 500, cache_creation_input_tokens: 7 };
   const result = (more) => send({ type: "result", subtype: "success", is_error: false, num_turns: 2, total_cost_usd: 0.01, duration_ms: 5, usage, permission_denials: [], result: "done", ...more });
   if (mode === "rate-limit") {
-    send({ type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour" } });
+    send({ type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt: 1800000000 } });
     result({ is_error: true, result: "You've hit your usage limit" });
     process.exit(1);
   }

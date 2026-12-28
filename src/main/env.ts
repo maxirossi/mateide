@@ -158,3 +158,23 @@ export function spawnable(file: string, args: string[], platform: string = proce
   }
   return { file, args };
 }
+
+/** The variables of the person's interactive shell, which is what a command typed into a terminal really gets. Null if it
+ * cannot be read. */
+export function shellVariables(platform: string = process.platform, env: Env = process.env): Promise<Record<string, string> | null> {
+  if (platform === "win32") return Promise.resolve({});
+  const shell = env.SHELL || (platform === "darwin" ? "/bin/zsh" : "/bin/bash");
+  return new Promise((resolve) => {
+    const child = spawn(shell, ["-i", "-l", "-c", `echo ${MARK}; env; echo ${MARK}`], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    const finish = () => {
+      clearTimeout(timer);
+      const block = out.split(MARK)[1];
+      resolve(block === undefined ? null : Object.fromEntries(block.split("\n").flatMap((line) => { const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line); return m ? [[m[1], m[2]]] : []; })));
+    };
+    const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
+    child.stdout?.on("data", (d) => (out += d));
+    child.on("error", finish);
+    child.on("close", finish);
+  });
+}

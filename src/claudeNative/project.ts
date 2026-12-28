@@ -1,0 +1,97 @@
+// The native-terminal mode: agents, skills and a hook installed into one project, and the state the hook keeps there.
+// Nothing outside the project is touched and nothing that already exists is overwritten.
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { AGENTS } from "../autonomous/agents.ts";
+
+const WRITE = "Read, Glob, Grep, Edit, Write, Bash";
+const RUN = "Read, Glob, Grep, Bash";
+const READ = "Read, Glob, Grep";
+/** No profile gets the Agent tool: only the main session delegates. */
+const TOOLS: Record<string, string> = {
+  "mate-developer": WRITE, "mate-backend": WRITE, "mate-frontend": WRITE, "mate-database": WRITE, "mate-documentation": WRITE,
+  "mate-qa": RUN, "mate-debugger": RUN, "mate-planner": READ, "mate-architect": READ, "mate-reviewer": READ, "mate-validator": RUN,
+};
+
+const agentFile = (id: string, description: string, prompt: string) =>
+  `---\nname: ${id}\ndescription: ${JSON.stringify(description)}\ntools: ${TOOLS[id]}\n---\n\n${prompt.split("\n\nMateIDE rules.")[0]}\n\nReport what you changed and what you verified. Do not claim more than you ran.\n`;
+
+const HOOK = 'node "${CLAUDE_PROJECT_DIR}/.claude/hooks/mate-hook.mjs"';
+const EVENTS: [string, string | null][] = [["UserPromptSubmit", null], ["PreToolUse", "Agent|Task"], ["PostToolUse", "Agent|Task"], ["Stop", null], ["StopFailure", null], ["SessionEnd", null]];
+
+export type InstallResult = { ok: true; created: string[]; kept: string[] } | { ok: false; error: string };
+
+export function installNative(root: string, templates: string): InstallResult {
+  const base = realpathSync(root);
+  // A link inside the project must not let the installer write somewhere else.
+  for (const path of [".claude", ".claude/agents", ".claude/skills", ".claude/hooks", ".claude/settings.json"]) {
+    const full = join(base, path);
+    if (existsSync(full) && !realpathSync(full).startsWith(base + sep)) return { ok: false, error: `${path} points outside the project.` };
+  }
+  const settingsFile = join(base, ".claude", "settings.json");
+  let settings: { hooks?: Record<string, { matcher?: string; hooks: { type: string; command: string }[] }[]> };
+  try {
+    settings = existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, "utf8")) : {};
+  } catch {
+    return { ok: false, error: ".claude/settings.json is not valid JSON; it was left as it is." };
+  }
+
+  const created: string[] = [];
+  const kept: string[] = [];
+  const put = (path: string, content: string) => {
+    const full = join(base, path);
+    if (existsSync(full)) return void kept.push(path);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, content, { flag: "wx" });
+    created.push(path);
+  };
+  for (const a of AGENTS) if (a.enabled && TOOLS[a.id]) put(`.claude/agents/${a.id}.md`, agentFile(a.id, a.description, a.systemPrompt));
+  for (const skill of ["mate-start", "mate-resume"]) put(`.claude/skills/${skill}/SKILL.md`, readFileSync(join(templates, `${skill}.md`), "utf8"));
+  put(".claude/hooks/mate-hook.mjs", readFileSync(join(templates, "mate-hook.mjs"), "utf8"));
+
+  const hooks = (settings.hooks ??= {});
+  let changed = false;
+  for (const [event, matcher] of EVENTS) {
+    const groups = (hooks[event] ??= []);
+    if (groups.some((g) => g.hooks?.some((h) => h.command === HOOK))) continue;
+    groups.push({ ...(matcher && { matcher }), hooks: [{ type: "command", command: HOOK }] });
+    changed = true;
+  }
+  if (changed) {
+    mkdirSync(dirname(settingsFile), { recursive: true });
+    writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`);
+    created.push(".claude/settings.json (hooks)");
+  }
+  return { ok: true, created, kept };
+}
+
+export interface NativeRun {
+  id: number; requirement: string; status: "running" | "paused_usage_limit" | "interrupted" | "finished"; reason: string | null;
+  lastAgent: string | null; updatedAt: string; done: number; total: number; delegations: number;
+}
+export interface NativeState { installed: boolean; runs: NativeRun[] }
+
+export function nativeState(root: string): NativeState {
+  const installed = existsSync(join(root, ".claude", "skills", "mate-start", "SKILL.md")) && existsSync(join(root, ".claude", "hooks", "mate-hook.mjs"));
+  const file = join(root, ".mateide", "native", "state.sqlite");
+  if (!existsSync(file)) return { installed, runs: [] };
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(file, { readOnly: true });
+    const rows = db.prepare("SELECT r.*, (SELECT COUNT(*) FROM delegations d WHERE d.run_id = r.id) AS n FROM runs r ORDER BY r.id DESC LIMIT 10").all() as Record<string, unknown>[];
+    const text = (v: unknown) => (typeof v === "string" ? v : null);
+    return {
+      installed,
+      runs: rows.map((r) => ({
+        id: Number(r.id), requirement: String(r.requirement).slice(0, 300), status: String(r.status) as NativeRun["status"], reason: text(r.reason),
+        lastAgent: text(r.last_agent), updatedAt: String(r.updated_at), delegations: Number(r.n),
+        done: (text(r.plan)?.match(/- \[x\]/gi) ?? []).length, total: (text(r.plan)?.match(/- \[[ x]\]/gi) ?? []).length,
+      })),
+    };
+  } catch {
+    return { installed, runs: [] };
+  } finally {
+    db?.close();
+  }
+}

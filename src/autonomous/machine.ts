@@ -3,17 +3,19 @@ import type { RunStatus, TaskStatus } from "./types.ts";
 
 const RUN: Record<RunStatus, RunStatus[]> = {
   created: ["planning", "cancelled", "failed", "interrupted", "blocked"],
-  planning: ["running", "waiting_permission", "paused", "failed", "blocked", "cancelled", "interrupted"],
-  running: ["waiting_permission", "paused", "validating", "failed", "blocked", "cancelled", "interrupted"],
-  waiting_permission: ["planning", "running", "validating", "failed", "blocked", "cancelled", "interrupted"],
+  planning: ["paused_usage_limit", "running", "waiting_permission", "paused", "failed", "blocked", "cancelled", "interrupted"],
+  running: ["paused_usage_limit", "waiting_permission", "paused", "validating", "failed", "blocked", "cancelled", "interrupted"],
+  waiting_permission: ["paused_usage_limit", "planning", "running", "validating", "failed", "blocked", "cancelled", "interrupted"],
   paused: ["planning", "running", "validating", "failed", "blocked", "cancelled", "interrupted"],
-  validating: ["completed", "running", "waiting_permission", "paused", "failed", "blocked", "cancelled", "interrupted"],
+  validating: ["paused_usage_limit", "completed", "running", "waiting_permission", "paused", "failed", "blocked", "cancelled", "interrupted"],
   completed: [],
   failed: [],
   blocked: [],
   cancelled: [],
   // Only an explicit resume by the user leaves "interrupted".
   interrupted: ["planning", "running", "cancelled", "failed"],
+  // The plan ran out of quota: the same, only an explicit resume leaves it.
+  paused_usage_limit: ["planning", "running", "cancelled", "failed"],
 };
 
 const TASK: Record<TaskStatus, TaskStatus[]> = {

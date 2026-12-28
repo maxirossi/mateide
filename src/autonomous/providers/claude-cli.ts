@@ -4,6 +4,7 @@ import { execFile, spawn } from "node:child_process";
 import { accessSync, constants } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
+import { claudeBilling, type ClaudeBillingPolicy } from "../../billing/claudeBillingPolicy.ts";
 import { ProviderError, type ChatRequest, type ChatResult, type InferenceProvider } from "../ollama.ts";
 import type { OllamaModelInfo } from "../types.ts";
 import { StreamJsonParser, type CliResult, type CliSignal } from "./stream-json.ts";
@@ -53,7 +54,6 @@ export function claudeArgs(req: AgentExecutionRequest): string[] {
     "--append-system-prompt", req.system,
     ...(req.model && req.model !== "default" ? ["--model", req.model] : []),
     ...(req.schema ? ["--json-schema", JSON.stringify(req.schema)] : []),
-    ...(req.maxBudgetUsd ? ["--max-budget-usd", String(req.maxBudgetUsd)] : []),
   ];
 }
 
@@ -76,8 +76,10 @@ export class ClaudeCodeProvider implements AIProvider, AgentExecutionProvider, I
   name = "Claude Code CLI";
   type = "agent-runtime" as const;
   private locate: () => string | null;
+  private billing: () => ClaudeBillingPolicy;
 
-  constructor(options: { executable?: string } = {}) {
+  constructor(options: { executable?: string; billing?: ClaudeBillingPolicy } = {}) {
+    this.billing = () => options.billing ?? claudeBilling();
     this.locate = options.executable ? () => options.executable! : () => findClaude();
   }
 
@@ -130,6 +132,8 @@ export class ClaudeCodeProvider implements AIProvider, AgentExecutionProvider, I
     if (found.state !== "AVAILABLE") throw new ProviderError("unavailable", `Claude Code: ${found.detail}`);
     const valid = await this.validateConfiguration({ model });
     if (!valid.ok) throw new ProviderError("model", valid.error);
+    const report = await this.billing().inspect({ executable: found.executable, env: environment(), cwd: tmpdir() });
+    if (!report.allowed) throw new ProviderError("billing", report.blocks.map((b) => b.detail).join(" "));
   }
 
   async *execute(req: AgentExecutionRequest, signal: AbortSignal): AsyncIterable<AgentExecutionEvent> {
@@ -144,10 +148,20 @@ export class ClaudeCodeProvider implements AIProvider, AgentExecutionProvider, I
       yield event("execution.cancelled");
       return;
     }
+    const env = environment();
+    const billing = await this.billing().inspect({ executable, env, cwd: req.cwd });
+    if (!billing.allowed) {
+      yield event("execution.failed", { code: "billing", detail: billing.blocks.map((b) => b.detail).join(" ") });
+      return;
+    }
+    if (signal.aborted) {
+      yield event("execution.cancelled");
+      return;
+    }
     yield event("execution.started", { detail: req.tools.length ? `tools: ${req.tools.join(", ")}` : "no tools" });
 
     // Its own process group, so cancelling also ends whatever it started.
-    const child = spawn(executable, claudeArgs(req), { cwd: req.cwd, env: environment(), stdio: ["pipe", "pipe", "pipe"], detached: true, shell: false });
+    const child = spawn(executable, claudeArgs(req), { cwd: req.cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: true, shell: false });
     const kill = () => {
       try {
         if (child.pid) process.kill(-child.pid, "SIGKILL");
@@ -167,6 +181,8 @@ export class ClaudeCodeProvider implements AIProvider, AgentExecutionProvider, I
     const parser = new StreamJsonParser();
     let result: CliResult | null = null;
     let limited = false;
+    let resetsAt: string | undefined;
+    let alarm = "";
     const convert = (s: CliSignal): AgentExecutionEvent | null => {
       switch (s.kind) {
         case "init": return null;
@@ -176,7 +192,15 @@ export class ClaudeCodeProvider implements AIProvider, AgentExecutionProvider, I
         case "permission_required": return event("execution.permission_required", { tool: s.tool, detail: "denied: it is outside what this agent may do" });
         case "rate_limited":
           limited = true;
-          return event("execution.rate_limited", { detail: s.detail });
+          resetsAt = s.resetsAt ?? resetsAt;
+          return null; // reported once, at the end
+        case "billing":
+          // Stop at once. The confirmation no longer holds: the person has to look again.
+          alarm = s.detail;
+          this.billing().revoke();
+          kill();
+          return null;
+        case "quota": return event("execution.usage", { quota: { utilization: s.utilization, window: s.window } });
         case "result":
           result = s.result;
           return event("execution.usage", { usage: s.result.usage });
@@ -197,7 +221,8 @@ export class ClaudeCodeProvider implements AIProvider, AgentExecutionProvider, I
       const code = await closed;
       const final = result as CliResult | null;
       if (signal.aborted) yield event("execution.cancelled");
-      else if (final?.rateLimited || (limited && !final?.ok)) yield event("execution.rate_limited", { detail: final?.text.slice(0, 300) || "usage limit reached" });
+      else if (alarm) yield event("execution.failed", { code: "billing", detail: alarm });
+      else if (final?.rateLimited || (limited && !final?.ok)) yield event("execution.rate_limited", { detail: final?.text.slice(0, 300) || "usage limit reached", resetsAt });
       else if (final?.ok && code === 0) yield event("execution.completed", { text: final.text, structured: final.structured, usage: final.usage });
       else {
         const why = final ? (final.authFailed ? "authentication required" : `${final.subtype}: ${final.text}`) : ((failure as Error | null)?.message ?? `the process ended (${code}) without a result. ${stderr}`);
@@ -218,7 +243,7 @@ export class ClaudeCodeProvider implements AIProvider, AgentExecutionProvider, I
       cwd: context?.cwd ?? tmpdir(),
       system: req.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n"),
       prompt: req.messages.filter((m) => m.role !== "system").map((m) => m.content).join("\n\n"),
-      model: req.model, tools: [], schema: req.format, maxTurns: ANSWER_TURNS, maxBudgetUsd: context?.maxBudgetUsd,
+      model: req.model, tools: [], schema: req.format, maxTurns: ANSWER_TURNS,
     }, req.signal);
     const done = await finalEvent(events, context?.onEvent, req.signal);
     const content = req.format && done.payload.structured !== undefined ? JSON.stringify(done.payload.structured) : (done.payload.text ?? "");
@@ -243,6 +268,7 @@ export async function finalEvent(events: AsyncIterable<AgentExecutionEvent>, onE
   }
   if (signal.aborted) throw signal.reason ?? new Error("aborted");
   if (last?.type === "execution.completed") return last;
-  if (last?.type === "execution.rate_limited") throw new ProviderError("rate_limited", last.payload.detail ?? "Usage limit reached.");
+  if (last?.type === "execution.rate_limited") throw new ProviderError("rate_limited", `${last.payload.detail ?? "Usage limit reached."}${last.payload.resetsAt ? ` Resets at ${last.payload.resetsAt}.` : ""}`);
+  if (last?.payload.code === "billing") throw new ProviderError("billing", last.payload.detail ?? "Blocked by the billing policy.");
   throw new ProviderError("request", last?.payload.detail ?? "The execution ended without a result.");
 }

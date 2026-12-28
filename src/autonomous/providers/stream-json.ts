@@ -22,7 +22,9 @@ export type CliSignal =
   | { kind: "tool_requested"; id: string; tool: string; target: string }
   | { kind: "tool_completed"; id: string; tool: string; failed: boolean }
   | { kind: "permission_required"; tool: string }
-  | { kind: "rate_limited"; detail: string }
+  | { kind: "rate_limited"; detail: string; resetsAt?: string }
+  | { kind: "billing"; detail: string }
+  | { kind: "quota"; utilization: number; window: string }
   | { kind: "result"; result: CliResult };
 
 const obj = (v: unknown): Json => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {});
@@ -71,7 +73,12 @@ export class StreamJsonParser {
     if (data.type === "user") return this.results(obj(data.message));
     if (data.type === "rate_limit_event") {
       const info = obj(data.rate_limit_info);
-      return info.status === "rejected" ? [{ kind: "rate_limited", detail: str(info.rateLimitType) ?? "usage limit" }] : [];
+      if (info.overageEnabled === true || info.isUsingOverage === true) return [{ kind: "billing", detail: "Claude Code reports usage credits as turned on." }];
+      const window = str(info.rateLimitType) ?? "usage limit";
+      const resets = num(info.resetsAt);
+      if (info.status === "rejected") return [{ kind: "rate_limited", detail: window, ...(resets && { resetsAt: new Date(resets * 1000).toISOString() }) }];
+      const used = num(info.utilization);
+      return used === null ? [] : [{ kind: "quota", utilization: used, window }];
     }
     if (data.type === "result") return [{ kind: "result", result: this.result(data) }];
     return [];
@@ -80,6 +87,8 @@ export class StreamJsonParser {
   private system(data: Json): CliSignal[] {
     if (data.subtype === "init") {
       this.model = str(data.model);
+      const key = str(data.apiKeySource);
+      if (key && key !== "none") return [{ kind: "billing", detail: "Claude Code reports that it is using an API key." }];
       return [{ kind: "init", sessionId: this.sessionId, model: this.model }];
     }
     if (data.subtype === "permission_denied") return [{ kind: "permission_required", tool: str(data.tool_name) ?? "tool" }];

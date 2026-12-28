@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { HealthIssue, HealthResult } from "../shared";
 import { useStatusInfo } from "./Status";
+import { BillingPanel, useBilling } from "./ClaudeBilling";
 import { t } from "../i18n/index.ts";
 
 // "Salud": read-only checks of the repo's Claude Code setup and of the tools MateIDE needs. It points at what to look at; it fixes nothing.
@@ -10,6 +11,7 @@ const LEVEL = { error: ["✕", "err-flag"], warn: ["⚠", "g-warn"], ok: ["✓",
 export function HealthView({ root, branch, onOpenFile }: { root: string; branch: string | null; onOpenFile: (path: string) => void }) {
   const [res, setRes] = useState<HealthResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const billing = useBilling(root);
   const run = () => {
     setBusy(true);
     void window.mate.health(root, branch).then((r) => (setRes(r), setBusy(false)));
@@ -39,6 +41,7 @@ export function HealthView({ root, branch, onOpenFile }: { root: string; branch:
         </div>
         <button onClick={run} disabled={busy}>{busy ? t("Revisando…") : t("Volver a revisar")}</button>
         <section className="card"><table><tbody>{res.issues.map(row)}</tbody></table></section>
+        <section className="card pad"><b>{t("Facturación de Claude")}</b><BillingPanel cwd={root} billing={billing} /></section>
       </div>
     </div>
   );

@@ -7,3 +7,5 @@
 3. Cambios fuera de los archivos asignados se descartan y quedan registrados (`execution.permission_required`).
 
 Las pruebas y la aceptación independiente están fuera de la carpeta que ve el proveedor.
+
+Además, todo proceso de Claude pasa por la política de facturación ([12](12-billing-policy.md)).

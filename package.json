@@ -25,7 +25,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "npm run test:notes && npm run test:diagrams && npm run test:database && npm run test:observe && npm run test:attention && npm run test:mission && npm run test:notifications && npm run test:decisions && npm run test:prompts && npm run test:workspaces && npm run test:zoom && npm run test:env && npm run test:release && npm run test:open && npm run test:update && npm run test:autonomous && npm run test:reliability && npm run test:web && npm run test:validation && npm run test:adaptive && npm run test:providers && npm run test:projects",
+    "test": "npm run test:notes && npm run test:diagrams && npm run test:database && npm run test:observe && npm run test:attention && npm run test:mission && npm run test:notifications && npm run test:decisions && npm run test:prompts && npm run test:workspaces && npm run test:zoom && npm run test:env && npm run test:release && npm run test:open && npm run test:update && npm run test:autonomous && npm run test:reliability && npm run test:web && npm run test:validation && npm run test:adaptive && npm run test:providers && npm run test:billing && npm run test:projects",
     "pack": "npm run build && electron-builder --dir --publish never",
     "dist": "npm run build && electron-builder --publish never",
     "dist:linux": "npm run build && electron-builder --linux --x64 --publish never",
@@ -65,6 +65,7 @@
     "test:web": "node scripts/test-web.mjs",
     "test:adaptive": "node scripts/test-adaptive.mjs",
     "test:providers": "node scripts/test-providers.mjs",
+    "test:billing": "node scripts/test-billing.mjs",
     "test:validation": "node scripts/test-validation.mjs",
     "e2e:reliability": "node scripts/e2e-reliability.mjs"
   },

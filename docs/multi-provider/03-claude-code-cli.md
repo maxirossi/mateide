@@ -9,7 +9,7 @@ Cada llamada es un proceso nuevo, sin shell, con el pedido por stdin:
 claude -p --output-format stream-json --verbose --restricted --safe-mode --strict-mcp-config
   --disable-slash-commands --no-session-persistence --permission-mode dontAsk --tools <lista>
   --allowedTools <lista> --disallowedTools mcp__* --max-turns N --append-system-prompt <agente>
-  [--model M] [--json-schema S] [--max-budget-usd X]
+  [--model M] [--json-schema S]
 ```
 
 - `--restricted` quita Bash y limita los archivos a la carpeta de trabajo; `--safe-mode` ignora CLAUDE.md, hooks,

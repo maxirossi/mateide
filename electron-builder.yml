@@ -13,6 +13,7 @@ directories:
 files:
   - out/**
   - resources/agents/**
+  - resources/claude-native/**
   - resources/icon.png
   - package.json
   - "!**/*.{map,pdb}"

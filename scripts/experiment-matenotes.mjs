@@ -1,11 +1,12 @@
 // Milestone 0.5 experiment: the same request, acceptance and rules for every variant. Nothing runs without --run.
-//   A  node scripts/experiment-matenotes.mjs claude  --run --authorize-external --max-usd 1
+//   A  node scripts/experiment-matenotes.mjs claude  --run --authorize-external
 //   B  node scripts/experiment-matenotes.mjs ollama  --run [--model qwen2.5-coder:7b]
-//   C  node scripts/experiment-matenotes.mjs single  --run --authorize-external --max-usd 1   (one agent, no orchestration)
-// --max-usd is the CLI's cap for EACH call, not for the whole experiment.
+//   C  node scripts/experiment-matenotes.mjs single  --run --authorize-external   (one agent, no orchestration)
+// Claude variants also need the billing confirmation made in MateIDE: pass its file with --billing <userData>/billing/claude.json.
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { configureClaudeBilling } from "../src/billing/claudeBillingPolicy.ts";
 import { Engine } from "../src/autonomous/engine.ts";
 import { OllamaProvider } from "../src/autonomous/ollama.ts";
 import { ClaudeCodeProvider, finalEvent, WRITE_TOOLS } from "../src/autonomous/providers/claude-cli.ts";
@@ -22,20 +23,22 @@ const root = new URL("..", import.meta.url).pathname;
 const prompt = readFileSync(join(root, "scripts", "acceptance", "mate-notes-05-prompt.txt"), "utf8").trim();
 const external = variant === "claude" || variant === "single";
 const model = option("model", external ? "default" : "qwen2.5-coder:7b");
-const maxUsd = Number(option("max-usd", 0));
+const billing = option("billing", "");
 
 if (!["claude", "ollama", "single"].includes(variant)) {
-  console.error("Usage: experiment-matenotes.mjs claude|ollama|single [--run] [--authorize-external] [--max-usd N] [--model M]");
+  console.error("Usage: experiment-matenotes.mjs claude|ollama|single [--run] [--authorize-external] [--billing <file>] [--model M]");
   process.exit(2);
 }
 if (!args.includes("--run")) {
-  console.log(`Variant ${variant}, model ${model}${external ? ", EXTERNAL provider" : ", local"}.\nAdd --run${external ? " --authorize-external --max-usd <cap per call>" : ""} to execute.\n\n${prompt}`);
+  console.log(`Variant ${variant}, model ${model}${external ? ", EXTERNAL provider" : ", local"}.\nAdd --run${external ? " --authorize-external --billing <file>" : ""} to execute.\n\n${prompt}`);
   process.exit(0);
 }
-if (external && (!args.includes("--authorize-external") || !(maxUsd > 0))) {
-  console.error("An external provider needs --authorize-external and --max-usd <cap per call>.");
+if (external && (!args.includes("--authorize-external") || !billing)) {
+  console.error("An external provider needs --authorize-external and --billing <file>.");
   process.exit(2);
 }
+
+if (external) configureClaudeBilling({ file: billing });
 
 const thermal = systemThermal();
 if (!thermal) throw new Error("No CPU temperature sensor: the run is not started without thermal protection.");
@@ -58,7 +61,7 @@ if (variant === "single") {
   const stop = thermal.watch((r) => r.level === "stop" && controller.abort());
   process.on("SIGINT", () => controller.abort());
   try {
-    const done = await finalEvent(claude.execute({ runId: "control", taskId: null, agentId: "single-agent", attemptId: null, cwd: workspace, system: "Python 3 standard library only. Work in the current folder.", prompt, model, tools: WRITE_TOOLS, maxTurns: 60, maxBudgetUsd: maxUsd }, controller.signal), (e) => events.push(e), controller.signal);
+    const done = await finalEvent(claude.execute({ runId: "control", taskId: null, agentId: "single-agent", attemptId: null, cwd: workspace, system: "Python 3 standard library only. Work in the current folder.", prompt, model, tools: WRITE_TOOLS, maxTurns: 60 }, controller.signal), (e) => events.push(e), controller.signal);
     outcome = { status: "provider_finished", usage: done.payload.usage };
   } catch (e) {
     outcome = { status: "provider_failed", reason: controller.signal.aborted ? "cancelled_or_thermal" : e.message };
@@ -79,7 +82,7 @@ if (variant === "single") {
   for (const agent of ["mate-developer", "mate-backend", "mate-frontend", "mate-database", "mate-documentation", "mate-planner", "mate-architect", "mate-qa", "mate-reviewer", "mate-debugger"]) {
     engine.permissions.decide({ workspaceId: workspaceId(workspace), agentId: agent, capability: "filesystem.read", resourceScope: workspace, runId: "" }, "allow_workspace");
   }
-  const res = engine.start({ prompt, workspace, model, provider: external ? "claude-code" : "ollama", ...(external && { maxBudgetUsd: maxUsd }) });
+  const res = engine.start({ prompt, workspace, model, provider: external ? "claude-code" : "ollama" });
   if (!res.ok) throw new Error(res.error);
   process.on("SIGINT", () => engine.cancel(res.runId));
   await engine.wait();
