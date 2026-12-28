@@ -1,0 +1,32 @@
+
+> mateide@0.1.0-alpha.3 build
+> electron-vite build
+
+vite v7.3.8 building ssr environment for production...
+transforming...
+✓ 133 modules transformed.
+rendering chunks...
+out/main/diagramWorker.js                0.75 kB
+out/main/dbWorker.js                     0.82 kB
+out/main/chunks/analyzeDb-BOmB5I99.js  127.08 kB
+out/main/chunks/analyze-DBaH5cyj.js    260.03 kB
+out/main/index.js                      780.89 kB
+✓ built in 967ms
+vite v7.3.8 building ssr environment for production...
+transforming...
+✓ 1 modules transformed.
+rendering chunks...
+out/preload/index.js  14.19 kB
+✓ built in 14ms
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 2390 modules transformed.
+rendering chunks...
+../../out/renderer/index.html                              0.43 kB
+../../out/renderer/assets/index-CkGFhoD0.css             139.08 kB
+../../out/renderer/assets/addon-fit-D89xfLfG.js            1.42 kB
+../../out/renderer/assets/addon-web-links-CzLDtFWc.js      3.27 kB
+../../out/renderer/assets/xterm-R4LLEgbX.js              411.70 kB
+../../out/renderer/assets/index-Bvzr1WdD.js            2,406.24 kB
+✓ built in 2.69s
+build exit 0

@@ -1,17 +1,18 @@
 // ai.sqlite: history, permissions and usage of autonomous runs. Separate from the notes database, so removing the
 // feature is deleting one file. Timestamps are UTC ISO strings.
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, copyFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, copyFileSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { NOT_KEPT, recordAgentVersion, REMOVED, sha256 } from "./content.ts";
 import { assertRunTransition, assertTaskTransition } from "./machine.ts";
 import { ACTIVE_RUN_STATUSES, type AgentProfile, type EventType, type ProviderId, type RunEvent, type RunInfo, type RunStatus, type RunSummary, type TaskStatus, type TaskView, type UsageTotals } from "./types.ts";
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 10;
 export const nowIso = () => new Date().toISOString();
 const ACTIVE = ACTIVE_RUN_STATUSES.map((s) => `'${s}'`).join(",");
 
-const MIGRATIONS: string[] = [
+export const MIGRATIONS: string[] = [
   `
   CREATE TABLE ai_runs (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, workspace_path TEXT NOT NULL, prompt TEXT NOT NULL, model TEXT NOT NULL,
     params_json TEXT NOT NULL, status TEXT NOT NULL, reason TEXT, created_at TEXT NOT NULL, ended_at TEXT, active_ms INTEGER NOT NULL DEFAULT 0, summary_json TEXT);
@@ -63,6 +64,174 @@ const MIGRATIONS: string[] = [
   ALTER TABLE ai_usage ADD COLUMN session_id TEXT;
   ALTER TABLE ai_usage ADD COLUMN tool_count INTEGER;
   `,
+  `
+  ALTER TABLE ai_runs ADD COLUMN base_revision TEXT;
+  ALTER TABLE ai_runs ADD COLUMN head_revision TEXT;
+  ALTER TABLE ai_runs ADD COLUMN resume_to TEXT;
+  ALTER TABLE ai_runs ADD COLUMN resets_at TEXT;
+  CREATE TABLE ai_revisions (run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, id TEXT NOT NULL, source_hash TEXT NOT NULL, test_hash TEXT NOT NULL,
+    configuration_hash TEXT NOT NULL, policy_hash TEXT NOT NULL, entries_json TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (run_id, id));
+  CREATE TABLE ai_invocations (id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, task_id TEXT REFERENCES ai_tasks(id) ON DELETE CASCADE,
+    agent_id TEXT NOT NULL, role TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, session_id TEXT, attempt INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('PENDING','RUNNING','COMPLETED','FAILED','CANCELLED','RATE_LIMITED','UNKNOWN')),
+    input_revision TEXT NOT NULL, output_revision TEXT, started_at TEXT NOT NULL, ended_at TEXT, reconciled_at TEXT, usage_json TEXT, error TEXT, declared_json TEXT,
+    FOREIGN KEY (run_id, input_revision) REFERENCES ai_revisions(run_id, id), FOREIGN KEY (run_id, output_revision) REFERENCES ai_revisions(run_id, id));
+  CREATE INDEX ai_invocations_run ON ai_invocations (run_id, status);
+  CREATE TABLE ai_test_results (id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, revision_id TEXT NOT NULL, runner TEXT NOT NULL,
+    command_json TEXT NOT NULL, exit_code INTEGER, total INTEGER NOT NULL, passed INTEGER NOT NULL, failed INTEGER NOT NULL, errors INTEGER NOT NULL, skipped INTEGER NOT NULL,
+    timed_out INTEGER NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (run_id, revision_id) REFERENCES ai_revisions(run_id, id));
+  CREATE INDEX ai_test_results_revision ON ai_test_results (run_id, revision_id);
+  CREATE TABLE ai_review_results (id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, invocation_id TEXT NOT NULL REFERENCES ai_invocations(id) ON DELETE CASCADE,
+    revision_id TEXT NOT NULL, approved INTEGER NOT NULL, declared_json TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (run_id, revision_id) REFERENCES ai_revisions(run_id, id));
+  CREATE INDEX ai_review_results_revision ON ai_review_results (run_id, revision_id);
+  CREATE TABLE ai_qa_results (id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, invocation_id TEXT NOT NULL REFERENCES ai_invocations(id) ON DELETE CASCADE,
+    revision_id TEXT NOT NULL, declared_json TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (run_id, revision_id) REFERENCES ai_revisions(run_id, id));
+  CREATE INDEX ai_qa_results_revision ON ai_qa_results (run_id, revision_id);
+  CREATE TABLE ai_findings (id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, fingerprint TEXT NOT NULL, source TEXT NOT NULL,
+    severity TEXT NOT NULL CHECK (severity IN ('critical','high','medium','low','info')), blocking INTEGER NOT NULL, criterion TEXT, message TEXT NOT NULL, file TEXT, line INTEGER,
+    found_revision TEXT NOT NULL, assigned_to TEXT, status TEXT NOT NULL CHECK (status IN ('DETECTED','INVESTIGATING','CORRECTED','VERIFIED','UNRESOLVED','FALSE_POSITIVE','ACCEPTED')),
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, resolution TEXT, evidence_json TEXT, reappearances INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (run_id, fingerprint), FOREIGN KEY (run_id, found_revision) REFERENCES ai_revisions(run_id, id));
+  CREATE TABLE ai_finding_history (seq INTEGER PRIMARY KEY AUTOINCREMENT, finding_id TEXT NOT NULL REFERENCES ai_findings(id) ON DELETE CASCADE,
+    from_status TEXT, to_status TEXT NOT NULL, actor TEXT NOT NULL, reason TEXT, revision_id TEXT, at TEXT NOT NULL);
+  CREATE INDEX ai_finding_history_finding ON ai_finding_history (finding_id);
+  CREATE TABLE ai_gate_results (id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, revision_id TEXT NOT NULL, gate TEXT NOT NULL,
+    passed INTEGER NOT NULL, evidence_json TEXT NOT NULL, evaluated_at TEXT NOT NULL, FOREIGN KEY (run_id, revision_id) REFERENCES ai_revisions(run_id, id));
+  CREATE INDEX ai_gate_results_revision ON ai_gate_results (run_id, revision_id);
+  `,
+  `
+  ALTER TABLE ai_runs ADD COLUMN state TEXT;
+  ALTER TABLE ai_runs ADD COLUMN state_reason TEXT;
+  ALTER TABLE ai_test_results ADD COLUMN suite_id TEXT;
+  ALTER TABLE ai_test_results ADD COLUMN level TEXT;
+  ALTER TABLE ai_test_results ADD COLUMN outcome TEXT;
+  ALTER TABLE ai_test_results ADD COLUMN mandatory INTEGER;
+  ALTER TABLE ai_test_results ADD COLUMN detail TEXT;
+  CREATE TABLE ai_plans (run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, version INTEGER NOT NULL, plan_json TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (run_id, version));
+  CREATE TABLE ai_approvals (run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, revision_id TEXT NOT NULL, criterion TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL,
+    FOREIGN KEY (run_id, revision_id) REFERENCES ai_revisions(run_id, id));
+  `,
+  `
+  ALTER TABLE ai_runs ADD COLUMN evidence_epoch INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE ai_runs ADD COLUMN retest INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE ai_runs ADD COLUMN last_seen_ms INTEGER;
+  ALTER TABLE ai_test_results ADD COLUMN identity TEXT;
+  ALTER TABLE ai_test_results ADD COLUMN cases_json TEXT;
+  ALTER TABLE ai_test_results ADD COLUMN demonstrated TEXT;
+  ALTER TABLE ai_test_results ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0;
+  CREATE TRIGGER ai_test_results_epoch AFTER INSERT ON ai_test_results BEGIN UPDATE ai_test_results SET epoch = (SELECT evidence_epoch FROM ai_runs WHERE id = NEW.run_id) WHERE rowid = NEW.rowid; END;
+  ALTER TABLE ai_review_results ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0;
+  CREATE TRIGGER ai_review_results_epoch AFTER INSERT ON ai_review_results BEGIN UPDATE ai_review_results SET epoch = (SELECT evidence_epoch FROM ai_runs WHERE id = NEW.run_id) WHERE rowid = NEW.rowid; END;
+  ALTER TABLE ai_qa_results ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0;
+  CREATE TRIGGER ai_qa_results_epoch AFTER INSERT ON ai_qa_results BEGIN UPDATE ai_qa_results SET epoch = (SELECT evidence_epoch FROM ai_runs WHERE id = NEW.run_id) WHERE rowid = NEW.rowid; END;
+  ALTER TABLE ai_gate_results ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0;
+  CREATE TRIGGER ai_gate_results_epoch AFTER INSERT ON ai_gate_results BEGIN UPDATE ai_gate_results SET epoch = (SELECT evidence_epoch FROM ai_runs WHERE id = NEW.run_id) WHERE rowid = NEW.rowid; END;
+  ALTER TABLE ai_approvals ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0;
+  CREATE TRIGGER ai_approvals_epoch AFTER INSERT ON ai_approvals BEGIN UPDATE ai_approvals SET epoch = (SELECT evidence_epoch FROM ai_runs WHERE id = NEW.run_id) WHERE rowid = NEW.rowid; END;
+  CREATE TABLE ai_intervals (id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('active','paused','blocked','provider','testing')), ref TEXT, started_ms INTEGER NOT NULL, ended_ms INTEGER);
+  CREATE INDEX ai_intervals_run ON ai_intervals(run_id, ended_ms);
+  CREATE TABLE ai_finding_tests (id INTEGER PRIMARY KEY AUTOINCREMENT, finding_id TEXT NOT NULL REFERENCES ai_findings(id) ON DELETE CASCADE,
+    suite_id TEXT NOT NULL, suite_identity TEXT, test_case_id TEXT, failed_result_id TEXT NOT NULL, failed_revision TEXT NOT NULL, passed_result_id TEXT, passed_revision TEXT);
+  CREATE INDEX ai_finding_tests_finding ON ai_finding_tests(finding_id);
+  CREATE TABLE ai_blobs (hash TEXT PRIMARY KEY, data BLOB NOT NULL);
+  CREATE TABLE ai_execution_checkpoints (id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, sequence INTEGER NOT NULL,
+    task_id TEXT, plan_version INTEGER, revision_id TEXT NOT NULL, state TEXT NOT NULL, completed_json TEXT NOT NULL, pending_json TEXT NOT NULL,
+    findings_json TEXT NOT NULL, artifacts_json TEXT NOT NULL, files_json TEXT NOT NULL, omitted_json TEXT NOT NULL, restorable INTEGER NOT NULL, created_at TEXT NOT NULL,
+    UNIQUE (run_id, sequence), FOREIGN KEY (run_id, revision_id) REFERENCES ai_revisions(run_id, id));
+  CREATE TABLE ai_branches (id TEXT PRIMARY KEY, run_id TEXT NOT NULL UNIQUE REFERENCES ai_runs(id) ON DELETE CASCADE, parent_run_id TEXT NOT NULL REFERENCES ai_runs(id),
+    parent_checkpoint_id TEXT NOT NULL REFERENCES ai_execution_checkpoints(id), fork_revision TEXT NOT NULL, name TEXT NOT NULL, reason TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE TABLE ai_interventions (id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, checkpoint_id TEXT REFERENCES ai_execution_checkpoints(id),
+    task_id TEXT, action TEXT NOT NULL CHECK (action IN ('PAUSE','RESUME','RETRY','OVERRIDE','FORK','REPLAN','REJECT','APPROVE')), instructions TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
+  `,
+  `
+  CREATE TABLE ai_contents (hash TEXT PRIMARY KEY, stored_hash TEXT NOT NULL REFERENCES ai_blobs(hash), redacted INTEGER NOT NULL, bytes INTEGER NOT NULL, created_at TEXT NOT NULL);
+  CREATE TABLE ai_agent_versions (agent_id TEXT NOT NULL, version INTEGER NOT NULL, definition_hash TEXT NOT NULL REFERENCES ai_contents(hash), created_at TEXT NOT NULL, PRIMARY KEY (agent_id, version));
+  CREATE TABLE ai_invocation_snapshots (invocation_id TEXT PRIMARY KEY REFERENCES ai_invocations(id) ON DELETE CASCADE, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE,
+    branch_id TEXT REFERENCES ai_branches(id), checkpoint_id TEXT REFERENCES ai_execution_checkpoints(id), task_id TEXT,
+    agent_id TEXT NOT NULL, agent_version INTEGER NOT NULL, agent_definition_hash TEXT NOT NULL REFERENCES ai_contents(hash),
+    prompt_template_hash TEXT REFERENCES ai_contents(hash), effective_prompt_hash TEXT NOT NULL REFERENCES ai_contents(hash), system_prompt_hash TEXT REFERENCES ai_contents(hash),
+    context_manifest_hash TEXT NOT NULL REFERENCES ai_contents(hash), provider TEXT NOT NULL, model TEXT NOT NULL, model_version TEXT, generation_parameters_json TEXT,
+    tools_hash TEXT REFERENCES ai_contents(hash), permissions_hash TEXT REFERENCES ai_contents(hash), provider_config_hash TEXT REFERENCES ai_contents(hash),
+    validation_policy_hash TEXT REFERENCES ai_contents(hash), shared_contract_hash TEXT REFERENCES ai_contents(hash), input_revision TEXT NOT NULL, phase TEXT, started_ms INTEGER NOT NULL, created_at TEXT NOT NULL,
+    output_revision TEXT, response_hash TEXT REFERENCES ai_contents(hash), usage_json TEXT, duration_ms INTEGER, outcome TEXT);
+  CREATE INDEX ai_invocation_snapshots_agent ON ai_invocation_snapshots (agent_id, agent_version);
+  CREATE TRIGGER ai_invocation_snapshots_update BEFORE UPDATE ON ai_invocation_snapshots WHEN OLD.outcome IS NOT NULL OR NEW.invocation_id IS NOT OLD.invocation_id OR NEW.run_id IS NOT OLD.run_id OR NEW.branch_id IS NOT OLD.branch_id OR NEW.checkpoint_id IS NOT OLD.checkpoint_id OR NEW.task_id IS NOT OLD.task_id OR NEW.agent_id IS NOT OLD.agent_id OR NEW.agent_version IS NOT OLD.agent_version OR NEW.agent_definition_hash IS NOT OLD.agent_definition_hash OR NEW.prompt_template_hash IS NOT OLD.prompt_template_hash OR NEW.effective_prompt_hash IS NOT OLD.effective_prompt_hash OR NEW.system_prompt_hash IS NOT OLD.system_prompt_hash OR NEW.context_manifest_hash IS NOT OLD.context_manifest_hash OR NEW.provider IS NOT OLD.provider OR NEW.model IS NOT OLD.model OR NEW.generation_parameters_json IS NOT OLD.generation_parameters_json OR NEW.tools_hash IS NOT OLD.tools_hash OR NEW.permissions_hash IS NOT OLD.permissions_hash OR NEW.provider_config_hash IS NOT OLD.provider_config_hash OR NEW.validation_policy_hash IS NOT OLD.validation_policy_hash OR NEW.shared_contract_hash IS NOT OLD.shared_contract_hash OR NEW.input_revision IS NOT OLD.input_revision OR NEW.phase IS NOT OLD.phase OR NEW.started_ms IS NOT OLD.started_ms OR NEW.created_at IS NOT OLD.created_at
+    BEGIN SELECT RAISE(ABORT, 'an invocation snapshot is immutable'); END;
+  CREATE TABLE ai_invocation_interventions (invocation_id TEXT NOT NULL REFERENCES ai_invocations(id) ON DELETE CASCADE, intervention_id TEXT NOT NULL REFERENCES ai_interventions(id), PRIMARY KEY (invocation_id, intervention_id));
+  CREATE TABLE ai_decisions (id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, branch_id TEXT REFERENCES ai_branches(id),
+    checkpoint_id TEXT REFERENCES ai_execution_checkpoints(id), task_id TEXT, invocation_id TEXT REFERENCES ai_invocations(id), agent_id TEXT,
+    category TEXT NOT NULL CHECK (category IN ('ARCHITECTURE','TECHNOLOGY','DATABASE','API_CONTRACT','SECURITY','TESTING','IMPLEMENTATION','DEPENDENCY','OTHER')),
+    title TEXT NOT NULL, decision TEXT NOT NULL, rationale TEXT NOT NULL, alternatives_json TEXT NOT NULL, consequences TEXT NOT NULL, files_json TEXT NOT NULL, tasks_json TEXT NOT NULL,
+    supersedes_id TEXT REFERENCES ai_decisions(id), created_at TEXT NOT NULL);
+  CREATE TABLE ai_decision_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, decision_id TEXT NOT NULL REFERENCES ai_decisions(id) ON DELETE CASCADE, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('PROPOSED','AUTO_APPROVED','HUMAN_APPROVED','REJECTED')), actor TEXT NOT NULL, reason TEXT, at TEXT NOT NULL);
+  ALTER TABLE ai_interventions ADD COLUMN scope TEXT;
+  ALTER TABLE ai_interventions ADD COLUMN phase TEXT;
+  ALTER TABLE ai_execution_checkpoints ADD COLUMN seen_invocations TEXT;
+  ALTER TABLE ai_execution_checkpoints ADD COLUMN seen_interventions TEXT;
+  ALTER TABLE ai_execution_checkpoints ADD COLUMN decision_mark INTEGER;
+  CREATE TRIGGER ai_execution_checkpoints_marks AFTER INSERT ON ai_execution_checkpoints BEGIN UPDATE ai_execution_checkpoints SET
+    seen_invocations = (SELECT json_group_array(id) FROM ai_invocations WHERE run_id = NEW.run_id),
+    seen_interventions = (SELECT json_group_array(id) FROM ai_interventions WHERE run_id = NEW.run_id),
+    decision_mark = (SELECT COALESCE(MAX(seq), 0) FROM ai_decision_events) WHERE id = NEW.id; END;
+  CREATE TRIGGER ai_blobs_update BEFORE UPDATE ON ai_blobs BEGIN SELECT RAISE(ABORT, 'ai_blobs is immutable'); END;
+  CREATE TRIGGER ai_blobs_delete BEFORE DELETE ON ai_blobs BEGIN SELECT RAISE(ABORT, 'ai_blobs is immutable'); END;
+  CREATE TRIGGER ai_contents_update BEFORE UPDATE ON ai_contents BEGIN SELECT RAISE(ABORT, 'ai_contents is immutable'); END;
+  CREATE TRIGGER ai_contents_delete BEFORE DELETE ON ai_contents BEGIN SELECT RAISE(ABORT, 'ai_contents is immutable'); END;
+  CREATE TRIGGER ai_agent_versions_update BEFORE UPDATE ON ai_agent_versions BEGIN SELECT RAISE(ABORT, 'ai_agent_versions is immutable'); END;
+  CREATE TRIGGER ai_decisions_update BEFORE UPDATE ON ai_decisions BEGIN SELECT RAISE(ABORT, 'ai_decisions is immutable'); END;
+  CREATE TRIGGER ai_decision_events_update BEFORE UPDATE ON ai_decision_events BEGIN SELECT RAISE(ABORT, 'ai_decision_events is immutable'); END;
+  `,
+  `
+  ALTER TABLE ai_invocations ADD COLUMN request_key TEXT;
+  ALTER TABLE ai_invocations ADD COLUMN plan_task_id TEXT;
+  CREATE UNIQUE INDEX ai_invocations_request ON ai_invocations (run_id, request_key) WHERE request_key IS NOT NULL;
+  CREATE TABLE ai_invocation_results (invocation_id TEXT PRIMARY KEY REFERENCES ai_invocations(id) ON DELETE CASCADE, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, result_json TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE TABLE ai_retention (workspace_id TEXT PRIMARY KEY, mode TEXT NOT NULL CHECK (mode IN ('FULL_REDACTED','HASH_ONLY','DISABLED')), max_age_days INTEGER, updated_at TEXT NOT NULL);
+  CREATE TABLE ai_validation_contracts (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, source TEXT NOT NULL CHECK (source IN ('planner','person')),
+    levels_json TEXT NOT NULL, author TEXT NOT NULL, reason TEXT, at TEXT NOT NULL);
+  CREATE TRIGGER ai_validation_contracts_update BEFORE UPDATE ON ai_validation_contracts BEGIN SELECT RAISE(ABORT, 'ai_validation_contracts is immutable'); END;
+  CREATE TABLE ai_snapshot_refs (invocation_id TEXT NOT NULL REFERENCES ai_invocations(id) ON DELETE CASCADE, hash TEXT NOT NULL REFERENCES ai_contents(hash), PRIMARY KEY (invocation_id, hash));
+  INSERT OR IGNORE INTO ai_snapshot_refs SELECT s.invocation_id, j.value FROM ai_invocation_snapshots s JOIN ai_contents c ON c.hash = s.context_manifest_hash JOIN ai_blobs b ON b.hash = c.stored_hash, json_each(CAST(b.data AS TEXT), '$.instructions') j
+    WHERE json_valid(CAST(b.data AS TEXT));
+  ALTER TABLE ai_invocation_snapshots ADD COLUMN retention TEXT;
+  DROP TRIGGER ai_invocation_snapshots_update;
+  CREATE TRIGGER ai_invocation_snapshots_update BEFORE UPDATE ON ai_invocation_snapshots WHEN OLD.outcome IS NOT NULL OR NEW.invocation_id IS NOT OLD.invocation_id OR NEW.run_id IS NOT OLD.run_id OR NEW.branch_id IS NOT OLD.branch_id OR NEW.checkpoint_id IS NOT OLD.checkpoint_id OR NEW.task_id IS NOT OLD.task_id OR NEW.agent_id IS NOT OLD.agent_id OR NEW.agent_version IS NOT OLD.agent_version OR NEW.agent_definition_hash IS NOT OLD.agent_definition_hash OR NEW.prompt_template_hash IS NOT OLD.prompt_template_hash OR NEW.effective_prompt_hash IS NOT OLD.effective_prompt_hash OR NEW.system_prompt_hash IS NOT OLD.system_prompt_hash OR NEW.context_manifest_hash IS NOT OLD.context_manifest_hash OR NEW.provider IS NOT OLD.provider OR NEW.model IS NOT OLD.model OR NEW.generation_parameters_json IS NOT OLD.generation_parameters_json OR NEW.tools_hash IS NOT OLD.tools_hash OR NEW.permissions_hash IS NOT OLD.permissions_hash OR NEW.provider_config_hash IS NOT OLD.provider_config_hash OR NEW.validation_policy_hash IS NOT OLD.validation_policy_hash OR NEW.shared_contract_hash IS NOT OLD.shared_contract_hash OR NEW.input_revision IS NOT OLD.input_revision OR NEW.phase IS NOT OLD.phase OR NEW.started_ms IS NOT OLD.started_ms OR NEW.created_at IS NOT OLD.created_at OR NEW.retention IS NOT OLD.retention
+    BEGIN SELECT RAISE(ABORT, 'an invocation snapshot is immutable'); END;
+  DROP TRIGGER ai_contents_update;
+  DROP TRIGGER ai_contents_delete;
+  DROP TRIGGER ai_blobs_delete;
+  CREATE TRIGGER ai_contents_update BEFORE UPDATE ON ai_contents
+    WHEN NOT (NEW.hash IS OLD.hash AND NEW.bytes IS OLD.bytes AND NEW.created_at IS OLD.created_at AND NEW.stored_hash IS NOT OLD.stored_hash AND (NEW.stored_hash = '${sha256(REMOVED)}' OR OLD.stored_hash IN ('${sha256(NOT_KEPT)}', '${sha256(REMOVED)}')))
+    BEGIN SELECT RAISE(ABORT, 'ai_contents is immutable'); END;
+  CREATE TRIGGER ai_blobs_delete BEFORE DELETE ON ai_blobs WHEN EXISTS (SELECT 1 FROM ai_execution_checkpoints c, json_each(c.files_json) f WHERE json_extract(f.value, '$.hash') = OLD.hash)
+    BEGIN SELECT RAISE(ABORT, 'ai_blobs is immutable while a checkpoint uses it'); END;
+  `,
+  // 10: the workflow loop, and a requirement that follows the project's retention.
+  `
+  ALTER TABLE ai_runs ADD COLUMN requirement_hash TEXT;
+  ALTER TABLE ai_runs ADD COLUMN validation_json TEXT;
+  CREATE TABLE ai_workflows (
+    run_id TEXT PRIMARY KEY REFERENCES ai_runs(id) ON DELETE CASCADE,
+    config_json TEXT NOT NULL,
+    owner TEXT,
+    lease_until INTEGER,
+    request TEXT,
+    request_now INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE ai_workflow_steps (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    key TEXT,
+    revision_id TEXT,
+    invocation_id TEXT,
+    data_json TEXT NOT NULL,
+    at TEXT NOT NULL
+  );
+  CREATE INDEX idx_ai_workflow_steps ON ai_workflow_steps(run_id, kind, key);
+  `,
 ];
 
 export interface RunRow extends RunInfo { workspaceId: string; paramsJson: string; activeMs: number }
@@ -86,10 +255,12 @@ const s = (v: SQLInputValue) => (v === null || v === undefined ? null : String(v
 
 export class Store {
   db: DatabaseSync;
+  /** Texts a project does not keep, only for as long as this process lives. */
+  vault = new Map<string, string>();
   constructor(path: string) {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path);
-    this.db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
+    this.db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON; PRAGMA busy_timeout = 5000;");
     this.migrate(path);
     if (path !== ":memory:") chmodSync(path, 0o600);
   }
@@ -97,7 +268,19 @@ export class Store {
   private migrate(path: string) {
     const current = Number((this.db.prepare("PRAGMA user_version").get() as Row).user_version);
     if (current > SCHEMA_VERSION) throw new Error("ai.sqlite was written by a newer version of MateIDE.");
-    if (current > 0 && current < SCHEMA_VERSION && existsSync(path)) copyFileSync(path, `${path}.pre-migration`);
+    if (current > 0 && current < SCHEMA_VERSION && existsSync(path)) {
+      // What is still only in the write-ahead log belongs in the copy too.
+      this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      const backup = `${path}.pre-migration`;
+      // An earlier upgrade may have stopped half way: its copy is the older original and is never written over.
+      if (existsSync(backup)) {
+        const copy = new DatabaseSync(backup, { readOnly: true });
+        const of = Number((copy.prepare("PRAGMA user_version").get() as Row).user_version);
+        copy.close();
+        if (of !== current) renameSync(backup, `${backup}-v${of}`);
+      }
+      copyFileSync(path, backup);
+    }
     for (let v = current; v < SCHEMA_VERSION; v++) {
       this.tx(() => {
         this.db.exec(MIGRATIONS[v]);
@@ -106,15 +289,22 @@ export class Store {
     }
   }
 
+  private depth = 0;
+  /** Operations compose: an inner transaction is a savepoint of the outer one. */
   tx<T>(fn: () => T): T {
-    this.db.exec("BEGIN IMMEDIATE");
+    const nested = this.depth > 0;
+    const name = `t${this.depth}`;
+    this.db.exec(nested ? `SAVEPOINT ${name}` : "BEGIN IMMEDIATE");
+    this.depth++;
     try {
       const out = fn();
-      this.db.exec("COMMIT");
+      this.db.exec(nested ? `RELEASE ${name}` : "COMMIT");
       return out;
     } catch (e) {
-      this.db.exec("ROLLBACK");
+      this.db.exec(nested ? `ROLLBACK TO ${name}; RELEASE ${name}` : "ROLLBACK");
       throw e;
+    } finally {
+      this.depth--;
     }
   }
 
@@ -129,6 +319,10 @@ export class Store {
   }
 
   saveProfiles(profiles: readonly AgentProfile[]) {
+    // The profiles table holds the latest definition; every distinct one is also kept as a version.
+    this.tx(() => {
+      for (const p of profiles) recordAgentVersion(this.db, p.id, p);
+    });
     for (const p of profiles) this.run("INSERT INTO ai_agent_profiles (id, definition_json, updated_at) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET definition_json = excluded.definition_json, updated_at = excluded.updated_at", p.id, JSON.stringify(p), nowIso());
   }
 
@@ -153,6 +347,10 @@ export class Store {
   }
   activeRuns(): RunRow[] {
     return this.all(`SELECT * FROM ai_runs WHERE status IN (${ACTIVE})`).map((r) => this.toRun(r));
+  }
+  /** Executions with a state of their own belong to ExecutionController, not to the engine's loop. */
+  hasState(id: string): boolean {
+    return !!this.one("SELECT 1 FROM ai_runs WHERE id = ? AND state IS NOT NULL", id);
   }
   setRunStatus(id: string, to: RunStatus, reason: string | null = null) {
     this.tx(() => {
@@ -249,8 +447,11 @@ export class Store {
 
   // ---- recovery after the application stopped midway
 
-  recover(): string[] {
-    const stale = this.activeRuns().map((r) => r.id);
+  recover(only?: string[]): string[] {
+    const wanted = (id: string) => !only || only.includes(id);
+    const stale = this.activeRuns().map((r) => r.id).filter(wanted).filter((id) => !this.one("SELECT 1 FROM ai_runs WHERE id = ? AND state IS NOT NULL", id));
+    // Nothing is running when this is called: an invocation still open has an outcome nobody saw.
+    for (const r of this.all("SELECT id, run_id FROM ai_invocations WHERE status IN ('PENDING','RUNNING')")) if (wanted(String(r.run_id))) this.run("UPDATE ai_invocations SET status = 'UNKNOWN', ended_at = ? WHERE id = ?", nowIso(), String(r.id));
     for (const id of stale) {
       this.tx(() => {
         this.run("UPDATE ai_runs SET status = 'interrupted' WHERE id = ?", id);

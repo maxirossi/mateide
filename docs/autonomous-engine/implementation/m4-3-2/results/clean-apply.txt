@@ -1,0 +1,7 @@
+patches apply
+clean tsc ok
+23 foundation tests passed
+20 execution tests passed
+22 hardening tests passed
+22 provenance tests passed
+34 executor tests passed

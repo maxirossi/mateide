@@ -18,6 +18,7 @@ import { finalEvent, metricsOf, WRITE_TOOLS } from "./providers/claude-cli.ts";
 import { EXTERNAL_PROVIDERS, PROVIDER_IDS, PROVIDER_NAMES, sanitizeOverrides, type AgentOverride } from "./providers/config.ts";
 import type { AgentExecutionEvent } from "./providers/types.ts";
 import type { Sandbox } from "./sandbox.ts";
+import { capabilityBrief, detectCapabilities, type SandboxCapabilities } from "./capabilities.ts";
 import { developerFormat, developerSchema, parseJson, parsePlan, planSchema, parseQaTests, qaTestsFormat, diagnosisSchema, reviewSchema, type Diagnosis, type DeveloperReply, type Parsed, type Plan, type PlanTask, type QaCase, type QaTests, type Review, type Schema } from "./schema.ts";
 import { nowIso, Store, type RunRow, type TaskRow } from "./store.ts";
 import { IsolationError, ToolRegistry, type ToolContext, type ToolResult } from "./tools.ts";
@@ -353,6 +354,8 @@ export function filesNamedIn(requirement: string): string[] {
   return [...named];
 }
 
+const TEST_DESIGNERS = ["mate-planner", "mate-architect", "mate-qa"];
+
 export class Engine {
   deps: EngineDeps;
   store: Store;
@@ -461,7 +464,7 @@ export class Engine {
       return { ok: true };
     }
     const run = this.store.getRun(runId);
-    if (!run || !RESUMABLE.includes(run.status)) return { ok: false, error: "Only interrupted or paused runs can be resumed." };
+    if (!run || this.store.hasState(runId) || !RESUMABLE.includes(run.status)) return { ok: false, error: "Only interrupted or paused runs can be resumed." };
     const ws = validateWorkspace(run.workspacePath, this.forbidden(), false, this.deps.home);
     if (!ws.ok || ws.root !== run.workspacePath) return { ok: false, error: "The workspace of the run is no longer available." };
     this.store.requeueInterrupted(runId);
@@ -825,8 +828,14 @@ export class Engine {
   }
 
   /** One structured request, retried while the answer is unusable. Every attempt is budgeted and accounted. */
+  private capabilities: SandboxCapabilities | null = null;
   private async ask<T>(a: Active, agent: AgentProfile, taskId: string | null, parts: ContextParts, format: Schema | undefined, parse: (text: string) => Parsed<T> | Promise<Parsed<T>>, warmth = 0, native?: { cwd: string }): Promise<T> {
     a.lastAgent = agent.id;
+    // Whoever designs the tests is told what this machine can really run.
+    if (TEST_DESIGNERS.includes(agent.id)) {
+      this.capabilities ??= await detectCapabilities(this.deps.sandbox);
+      parts = { ...parts, required: [...parts.required, capabilityBrief(this.capabilities, false)] };
+    }
     let complaint = "";
     for (;;) {
       await this.gate(a);

@@ -1,0 +1,518 @@
+ok  migration keeps text/context and fills defaults
+ok  migrated manual order = newest first (as before)
+ok  migration is idempotent
+ok  new note goes to the top; manual source and title stored
+ok  update changes title/text only; capture context and date stay
+ok  update rejects empty text and unknown/other-repo ids
+ok  search covers title and text
+ok  reorder persists across reopen; chronological sort does not touch it
+ok  reorder: unlisted notes keep relative order after listed; bad ids ignored; other repo isolated
+ok  delete removes only that note (and only in its repo)
+ok  derived title: first useful line, marks stripped, content untouched
+ok  excerpt skips the derived title line only and keeps indentation
+ok  move / drop keep a permutation
+ok  sort, filter and search
+ok  capture normalisation keeps indentation of the first line
+15 groups passed
+ok  controller → service → repository with file and lines (symbols detail)
+ok  type-only import is not a call; unresolved imports are reported, not drawn
+ok  alias (tsconfig paths) and barrel resolve to the real file
+ok  DI by interface or token is not guessed
+ok  installed package without use: declared, no connection
+ok  compose depends_on is a start-order dependency, not HTTP
+ok  AI summaries without evidence or with unknown ids are discarded; assertions untouched
+ok  excluded dirs, nested worktree/repo and symlink outside root are not read
+ok  limits give an explicit partial result, never a silent cut
+ok  save, restart (reload), staleness on uncommitted change and new file; reference that changed
+ok  export: hostile labels give valid, inert Mermaid and JSON; inferences stay recognisable; no absolute paths
+ok  cancel and repo switch: no crossed results, no jobs left
+12 tests passed
+ok  create users/orders, add nullable notes, rename and drop: final schema right, history kept
+ok  only the forward direction counts (goose markers and .down.sql)
+ok  explicit FK vs a user_id column without constraint
+ok  composite FK, two FKs to one table, self reference stay separate relations
+ok  composite PK/UNIQUE and partial unique index: no individual uniqueness, no unjustified cardinality
+ok  no baseline, dynamic block and unsupported change: partial, and queries keep the uncertainty
+ok  duplicate version: no single final schema is asserted
+ok  ORM schema stays a separate source and shows discrepancies
+ok  different databases with homonymous tables are never mixed
+ok  questions: incoming FKs, nullable columns, indexes with valid evidence
+ok  analysis never executes files nor writes in the repo
+ok  export: valid Mermaid ER and JSON; unknown cardinality is not invented; hostile names are inert
+ok  save, reload, uncommitted change and new file make it stale; presentation is separate
+ok  cancel and repo switch: no crossed results
+ok  alembic: revision order, columns, keys, indexes, SQL, loops, guards and batch mode; downgrade is ignored
+ok  alembic: what cannot be read makes the chain partial and nothing is executed
+16 tests passed
+ok  tail: complete lines only, a half-written line waits for its newline
+ok  tail: a UTF-8 character split between two reads is decoded whole
+ok  tail: truncation and replacement restart from the beginning; a missing file is reported
+ok  tail: a long file is attached from its head and its end, and bounded per call
+ok  reducer: a response written on several lines counts its usage once, and the context is the latest prompt size
+ok  reducer: reprocessing the same lines changes nothing; out-of-order events do not rewrite the present
+ok  reducer: a result that arrives before its call is attached when the call shows up
+ok  one session with one agent: identity, context and provenance
+ok  a session with several subagents: observed parent links, unknown when there is no evidence
+ok  several simultaneous sessions keep their identities
+ok  two projects with the same HU/task ids never mix, and the same session id in two repos stays apart
+ok  worktrees: each session belongs to the worktree it ran in; a lossy project folder name cannot steal it
+ok  a restart does not duplicate records, and re-feeding events changes nothing
+ok  a parent that finished with children still running is not shown as finished
+ok  errors, cancellations and silence are different states; silence is not a failure
+ok  a tool error is shown as the last known error, not as a failed agent
+ok  Stopped from Mate: cancelled until the session writes again; a later run is never hidden; isolated by session
+ok  a deleted transcript is disconnected (not completed) and recovers when it comes back
+ok  an incomplete JSONL line is ignored until it is complete
+ok  not enough information: no timestamps, no cwd and no meta stay unknown instead of invented
+ok  a session that stops writing is inactive, never completed
+ok  old sessions are not followed and are released from memory
+ok  stream: subscribe first, then snapshot; deltas carry contiguous revisions and nothing is sent without changes
+ok  stream: time alone moves a session to inactive and that is announced; the heartbeat carries the revision
+ok  switching workspace: scopes are independent and an unwatched one is released
+ok  reconnecting a source: a snapshot after a gap equals the state the deltas would have built
+ok  client sync: snapshot + buffered updates, duplicates ignored, gaps and heartbeat mismatches ask for a resync
+ok  client sync: sessions that did not change keep their object identity (memoised rows do not re-render)
+ok  the observation layer never imports the database, the notes or the renderer's note context
+29 tests passed
+ok  AskUserQuestion without a result is a pending, confirmed, structured question with its options
+ok  a multiple choice question and several questions in one call keep their shape
+ok  a result for the call resolves it; what the person answered is never kept
+ok  a rejected question and a skipped one are cancelled, not resolved
+ok  a sibling tool result in between does not resolve the question; a new assistant message or a human prompt supersedes it
+ok  a repeated question (asked again before the first was answered) leaves one pending and the first superseded
+ok  events out of order and duplicated lines give one question and the right status
+ok  simultaneous questions in different sessions, worktrees and repos stay separate (same tool ids, similar session ids)
+ok  after an Electron restart the same question has the same id, and answering it later resolves it
+ok  a waiting tool is not attention unless it is configured (no real sample of plan approval yet); then it is an approval request
+ok  what travels is bounded: questions, options and text are clipped
+ok  free text: the A2 + B1 question of the earlier session is a possible question, inferred, with the reasons
+ok  free text in English and Spanish is detected as inferred, never confirmed
+ok  free text answered by the person is resolved; interrupted is cancelled; the agent going on alone is superseded
+ok  free text: no alert for code, quotes, logs, tool output, rhetorical questions, courtesy closers or an agent that keeps working
+ok  an idle agent with no question, and a text with a question mark but no request for a decision, raise nothing
+ok  a closing message without end_turn and without turn end is not a request (the agent may still be writing)
+ok  a subagent's question goes to its parent, not to the person; its structured question is shown once, on the subagent
+ok  permissions: a tool call with no result for minutes, or an idle session, is NOT a permission request
+ok  long transcript: a question pending at the end is found; one asked in the head and answered in the skipped middle is not pending
+ok  long transcript: a result whose call was skipped is not attached to anything, and after a restart nothing changes
+ok  long transcript: a free-text question at the very end is found; growth after the first read is followed without a jump
+ok  sessions started in the root, in sub-folders and in a sub-folder of a worktree are all attributed
+ok  look-alike names and sibling repos are not attributed (boundary on the path, cwd decides)
+ok  symlinks: the worktree or the cwd may be written through a link
+ok  a nested repository, or a path equal to two worktrees, keeps the owner unknown (and says why); it is not guessed
+ok  a session that changes directory keeps the worktree it started in and says so; coming back clears it
+ok  a transcript with no cwd yet: inferred from the folder when it is the worktree root, unknown from a sub-folder
+ok  when its cwd shows up later, a session of unknown worktree becomes attributed and the old identity is removed
+ok  a worktree created in the app shows up at once (invalidate), not after the 30 s cache; offerScope does the same
+ok  a removed worktree drops its sessions when invalidated; invalidate during a scan is not lost
+ok  process registry: alive with a matching start time is verified; a reused pid, a gone pid and no record are told apart
+ok  process registry: a record that disappears while its process is gone reads as ended; while it is alive, alive
+ok  process registry never opens the *.key files (they hold tokens)
+ok  a verified-ended process turns 'running' into inactive; long silence with a live process stays inactive, never 'ended'; no record stays unknown
+ok  a pending question in a session whose process ended is flagged: it cannot be answered where it was asked
+ok  the stream carries attention changes and nothing else when nothing changed
+ok  the screen's wording: only observed evidence says 'waiting'; free text always says 'possible'; sessions are counted, not questions
+ok  detector corpus: precision and recall on the synthetic positive and negative sets (reported)
+ok  detector: a numbered list of decisions is found even when a plan follows it; a labelled line without a question is not
+ok  detector: an introduced list of open decisions (no D-labels, no closing question) is found; a plain numbered plan is not
+ok  detector: deterministic, configurable and local (no network, no model)
+ok  the new files do not touch notes, the database, the terminal or anything that can answer for the person
+43 tests passed
+ok  a session with three pending questions is one session needing intervention and three requests
+ok  sessions, agents and requests are different counts, and the indicators overlap on purpose
+ok  a request that shows up twice (a replayed update, a copy of the session) counts once
+ok  answered, cancelled and superseded requests are not pending and not counted
+ok  finished agents count only with an observed end inside the last hour
+ok  confirmed and inferred are separated; confirmed first, then the longest wait; unknown dates last
+ok  the order does not depend on the clock or on the order the sessions arrive in
+ok  a request that was answered while open stays, marked, until closed; a vanished session keeps the last copy
+ok  copy helpers return plain text of the question and the options
+ok  scope by workspace filters sessions, counters and requests, and two repos never mix
+ok  the default table shows what runs or waits; the rest is behind 'all'; sorting has a fixed tie-break
+ok  a session with a pending question and running subagents shows both circumstances
+ok  focus is offered only for a terminal started for exactly that session id
+ok  resuming is a separate action and is validated: project, worktree, id, process, source
+ok  the first snapshot is a baseline: dozens of sessions produce no events
+ok  transitions between snapshots produce events: new session, agent start/end/error, request new/resolved
+ok  a session that appears late is 'in observation', not 'started'; nothing is invented about the past
+ok  a removed session produces no event; unchanged sessions produce none
+ok  repetitive events of one session are grouped; duplicates are dropped; the buffer is bounded
+ok  after a resynchronisation a large burst of differences is one line, not dozens of false events
+ok  a change of repo restarts the feed, and sessions of the previous repo are never compared with the new one
+ok  end to end: a question appears, shows in the model, and resolves; the feed reports both; sources are never modified
+ok  end to end: two repos observed together stay isolated in counters, items and feed
+ok  the restart of the app does not reset the wait: eventAt comes from the transcript
+ok  the screen and its model do not touch notes, the database, process records, credentials or the shell
+ok  selecting or opening anything never runs a command: the only way to start a terminal is an explicit click on the resume button
+ok  the feed hook and the model add no subscription, timer or reader
+ok  Live Tasks grid: most recent first by default; a header click sorts, flips and returns to the default; empty values stay last
+28 tests passed
+ok  initial snapshot: the baseline produces no events, not even for questions already pending
+ok  new confirmed question → high-priority decision, no content in the contract except the excerpt
+ok  possible question (inferred) does not notify
+ok  permission requests, approvals, closed questions and ended processes do not notify
+ok  execution error: only a real agent failure; a failed command (lastError) does not notify
+ok  run finished never notifies, even with a verified end of turn
+ok  repository or SDD revision change: new baseline, no carried-over events
+ok  resync: new objects with the same content produce no events; a new question does, once
+ok  a parent replaying a sub-agent's question shares its identity (same tool_use)
+ok  a session discovered after the baseline only announces what is recent
+ok  duplicate and out-of-order events: one notification per transition
+ok  bounded memory: 1,000 events → centre ≤ 100, dedupe ≤ 1,000; no timers left behind
+ok  normal mode: honours per-kind preferences; what is disabled is not recorded
+ok  focus mode: only confirmed decisions and errors pop up; the rest stays in the centre; never re-enables what is off
+ok  do not disturb: no pop-ups, centre and counters continue; timer with an absolute end
+ok  mute expiry: ONE summary of what is still relevant, not a replay of everything
+ok  do not disturb switched off by hand also sends a single summary; nothing pending sends nothing
+ok  restart during mute: the persisted remaining time is respected
+ok  global and per-project preferences (sparse exceptions)
+ok  preferences: versioned, defaults, migration of the previous setting, future version left intact
+ok  focused window: in-app toast, never also a system notification
+ok  minimized or unfocused window: native notification, no toast; silent and without actions
+ok  no system support: no error and no attempts; centre and counters continue
+ok  permission refused or system failure: not retried on every event until the person asks
+ok  toasts disabled while focused: nothing pops up (and no native one either)
+ok  Test notification: synthetic content, not recorded in the centre
+ok  15 low-priority events → ONE grouped notification
+ok  low priority never delays high; a burst of decisions sends the first at once and the rest grouped
+ok  inferred and confirmed questions, and different projects, are never mixed
+ok  question resolved before the grouped notice is delivered: it is dropped
+ok  storm: more than 5 pop-ups per minute collapse into one overflow notice
+ok  the grouping window is configurable and without grouping every event goes out
+ok  read ≠ answered ≠ dismissed: marking as read only changes the notification
+ok  the centre is bounded (100) and 'mark all read' / 'clear' work
+ok  navigation: decision → attention centre; error → Live Tasks; finished → session
+ok  navigation: an already answered decision shows the session; a missing target says so; another project needs an explicit action
+ok  native notifications carry no questions, paths, tokens or stack traces by default
+ok  preview on: limited and scrubbed (no paths, links or opaque strings)
+ok  isolation: no notes, no db, no session key files, no transcripts, no file reads
+ok  no automatic execution: no notification runs commands, resumes sessions, writes to terminals or answers decisions
+ok  no own polling or new observation: the hook only compares received states and creates no intervals
+ok  the contract holds no sensitive content: only identities, counts and reduced hints
+ok  dispose releases every timer and subscriber
+ok  two windows, same project: each keeps its own centre and badge, but the desktop receives ONE system notification
+ok  cross-window dedupe never mixes projects, kinds or groupings, never swallows the synthetic test, expires, and is bounded
+ok  the main process dedupes by key before creating the OS notification (source)
+ok  context-high: announces each level once per climb, re-arms after a compaction, ignores baselines and stale sessions
+47 tests passed
+ok  identity: the same request is the same decision across a restart, a resync and a parent replaying a sub-agent's question
+ok  identity: the text of the question is never the identity (two agents, same question, two decisions)
+ok  identity: confirmed and inferred requests never share an id; manual ids have their own space
+ok  identity: notifications use the same origin function (a reminder and a decision notice point at one request)
+ok  a pending confirmed question becomes a decision with its context; nothing is persisted for it
+ok  an explicit recommendation by the agent is identified; without one nothing is marked
+ok  an inferred question is labelled inferred and keeps the original text; structured alternatives only when extracted
+ok  duplicate events: the same attention twice, or replayed by a parent, is ONE decision; a pending copy wins over a closed one
+ok  personal state never changes the observed side: postponed, investigating and archived decisions still wait for the answer
+ok  working state is derived from independent properties: snoozing does not lose the draft or the investigating mark
+ok  transcript deleted: a managed decision stays, from its saved copy, marked unavailable (not resolved, not lost)
+ok  partial transcript: an unknown status is shown as unknown, not as pending or resolved
+ok  manual decisions: identified as manual, never derived from a session, closed only by the person
+ok  counters overlap on purpose, exclude archived, and 'recent' only counts closed items inside 24 h
+ok  order is fixed by priority, age and id: elapsed time and state changes do not reshuffle it; unknown dates go last
+ok  filters: state, indicator, priority, agent, workspace, origin, confidence, accent-insensitive search; the open one never vanishes
+ok  store: managing an observed decision keeps a minimal copy; a restart (new store object) finds it and nothing is duplicated
+ok  store: agent updates cause NO writes; only a real change of personal state writes (and a no-op never creates a record)
+ok  store: projects are isolated (one file each, ids never leak between them)
+ok  store: revisions advance by one per committed change and deltas carry the base they follow
+ok  two windows editing the same draft: the stale one gets a conflict with the current text and loses nothing; identical text is no conflict
+ok  a priority change from one window does not block the draft of another (field-level patches)
+ok  a refresh never overwrites a draft: seeding/updating an existing record keeps draft, priority and postponement
+ok  write error: nothing is stored, memory and disk stay consistent, the draft text stays with the caller, and the next write works
+ok  atomic write: a crash between the temp file and the rename leaves the previous complete file
+ok  invalid file: it is set aside (never overwritten), the problem is reported, the store starts empty and keeps working
+ok  invalid file with a valid rolling backup: the backup is recovered and the damaged original is kept aside
+ok  future version: shown but never modified, mutations are refused, the file bytes are untouched
+ok  migration: an older file is migrated step by step, the original is kept as pre-migration, and the result is persisted
+ok  records that cannot be validated are quarantined, not deleted; unknown extra fields of a valid record survive a rewrite
+ok  limits: an oversized draft, an empty manual decision and the record cap are refused with a reason
+ok  privacy of what is kept: secrets in the copied question are replaced before they reach disk; the person's own draft is theirs, and only warned about
+ok  the data can be removed: delete one decision or purge a project, and nothing about it stays on disk
+ok  the store file lives in Mate's own folder with private permissions, not in the observed repository
+ok  manual decisions: create, edit, close, reopen, delete; a retried create does not duplicate
+ok  window sync: deltas apply in order, our own echo is ignored, a gap asks for a full reload
+ok  reminders: due items, the next expiry and the single timer delay (bounded, no overflow for far dates)
+ok  postponing: absolute time persisted; 'Mañana' and custom dates are absolute local times; no date is allowed; cancelling restores
+ok  a postponement does not hide the wait: the decision stays open with its original date while postponed
+ok  claim is atomic: of two windows exactly one gets an expiry; a new postponement can be claimed again; cancelled ones cannot
+ok  reminder when it expires: only if the question is still pending; the engine delivers one notice with minimal content
+ok  answered elsewhere before the reminder: the reminder is cancelled (nothing announced); archived ones neither
+ok  restart before it expires: the absolute time survives; after it, exactly one reminder (claimed once), not a second one on the next restart
+ok  no historical storm: 30 expiries found at start-up become ONE grouped notice, not 30
+ok  modes: Normal notifies; Concentración lets a confirmed reminder through but not an inferred one; No molestar only records it in the centre
+ok  a reminder kind disabled in the preferences is not recorded, and no mode turns it back on
+ok  duplicate reminder events (two windows, a retried claim) are one notification: stable ids per expiry
+ok  navigation of a reminder: to the Decision Center item; a deleted decision says so; another project asks for an explicit switch
+ok  isolation: the Decision Center never touches personal notes, the notes database or session key files
+ok  no side effects: no command, resume, terminal write, network or AI call anywhere in the Decision Center; a draft goes to Claude only through the explicit, opt-in api.answer call
+ok  copying or editing a draft does not change the observed status of the question
+ok  Mission Control reflects personal state and links to the Decision Center without duplicating it
+ok  the Decision Center services are global: records, reminders and notifications live in the App
+ok  drafts are saved with a debounce, not on every keystroke, and flushed when leaving
+54 tests passed
+ok  only what the person typed is a prompt: tool results, reminders, notifications and interruptions are not
+ok  a turn sums what ran until the next prompt, counting each response once
+ok  sanitizing: empty greetings and app-sent SDK prompts are dropped; escapes, paste wrappers and secrets are cleaned
+ok  the answer is the closing text of the turn, joined across the lines of one response and cleaned
+ok  long prompts are clipped but keep their real length
+ok  history: newest first, limited, worktrees tagged, files read only when needed
+ok  screen model: filters by text, session, branch, and source; groups by day
+7 tests passed
+ok  parseWorktrees reads branch, detached, locked and prunable records
+ok  countChanges separates tracked from untracked and skips the origin of a rename
+ok  two worktrees keep their own changes and the current one is marked
+ok  a worktree moved by hand is reported missing and does not break the inventory
+ok  a folder that is not a git repo gives an error, not an empty inventory
+ok  adopting changes no file and no branch, and a second adopt reuses the same card
+ok  archiving hides the card but keeps the folder, its changes
+ok  create: previews the command, refuses bad input, and does not run repo hooks or touch SDD files
+ok  a retry after an interrupted create reuses the worktree instead of duplicating it
+ok  a failed create leaves no card and says why; the inventory is unchanged
+ok  a moved folder is reported missing, reconciles with the right folder only, and keeps its card
+ok  a worktree pruned outside Mate stays as an orphan card
+ok  diagnosis reports facts without claiming the tree is disposable
+13 tests passed
+ok  Ctrl with +, =, - and 0 zooms
+ok  other keys, key releases, AltGr and keys without the modifier are left alone
+ok  macOS uses Cmd
+ok  the level stays in range and reset returns to the original size
+4 tests passed
+ok - the login shell PATH is read between the marks, ignoring what the profile prints
+ok - each OS uses its own delimiter and folders, and the user's PATH goes first
+ok - child processes get one PATH and nothing pointing into the AppImage
+ok - a tool is found in a folder with spaces and accents; a folder or a missing tool is not
+ok - npm .cmd shims are opened instead of going through cmd.exe
+ok - npm's own launcher, which the generic shim reading does not cover, runs its script with node
+ok - quoting follows the shell of the platform
+7 tests passed
+ok - supported versions match their tag and alpha, beta and rc are prereleases
+ok - a different tag or an unknown kind of version fails
+ok - missing or wrong files are reported; good ones pass and get checksums
+ok - update files must exist and name this version
+ok - preparing a version renames the Unreleased section
+ok - the notes hold only the entry of that version and link to its tag
+6 tests passed
+ok  an installed app takes the folder, relative to where it was launched
+ok  from source, the app folder is not mistaken for the person's folder
+ok  no folder, a file or a missing path opens nothing
+ok  update mode per system and package
+ok  1 plan, implementation, independent QA and persisted evidence
+ok  2 sequential tasks follow their dependencies
+ok  3 QA failure creates a corrective task and is fixed (correction loop)
+ok  4 corrections are exhausted without success
+ok  code broken inside JSON is rewritten as a plain file, under the same permissions
+ok  5 invalid JSON is retried, and three in a row stop the run
+ok  6 an unknown or forbidden tool never runs
+ok  7 nothing happens until the permission is answered
+ok  8 'allow once' is consumed atomically and asked again
+ok  9 a workspace grant persists, and 10 revoking it asks again
+ok  11 a denial blocks the run and is not asked twice
+ok  12 grants never cross workspaces or agents; audit rows authorize nothing
+ok  13 path traversal and unsafe workspaces are rejected
+ok  14 symlinks cannot lead out of the workspace
+ok  15 running code needs its own permission
+ok  15b generated code is confined: no network, no host files, no writes, no signals
+ok  16 cancel during inference
+ok  17 cancel during tool execution
+ok  18 Ollama unavailable blocks the run with a diagnostic
+ok  19 token and request budgets stop the run
+ok  20 run time limit, excluding time waiting for a person
+ok  21 circular and unknown dependencies are rejected
+ok  22 an interrupted run is marked, and resumes without replaying unknown operations
+ok  23 no duplicate runs, and usage is not counted twice
+ok  an empty or incomplete implementation is rejected and asked again
+ok  24 zero executed tests is not success
+ok  25 the developer cannot reach or change the QA tests
+ok  26 identical corrections are detected as no progress
+ok  27 without an isolation backend nothing is executed or generated
+ok  28 cloud models and non-loopback endpoints are rejected
+ok  Ollama client: capabilities, cloud detection, streaming metrics and broken streams
+ok  helpers: named files, test assembly, plan merging and test defects
+ok  a project MateIDE created is accepted, its protected files stay untouched
+ok  the contract keeps every requirement of the prompt
+ok  the stored contract cannot be changed
+ok  gate helpers: documented commands and execution evidence
+ok  a complete first attempt passes every requirement with evidence
+ok  the false positive of milestone 0.1 (empty CLI, no README) is not success
+ok  a planner cannot drop requirements: they are verified even if no task mentions them
+ok  scenario A: incorrect addition is detected, corrected and revalidated
+ok  scenario B: unhandled division by zero is detected, corrected and revalidated
+ok  scenario C: Python syntax error is detected, corrected and revalidated
+ok  scenario D: empty command-line entry point is detected, corrected and revalidated
+ok  scenario E: README left as the template is detected, corrected and revalidated
+ok  a correction that makes things worse is undone
+ok  strategies escalate: the second attempt rewrites only the function
+ok  superficial changes are not progress and the run stops
+ok  corrections that improve nothing end the run even with attempts left
+ok  a file changed by someone else during the run is not overwritten
+ok  a reviewer cannot approve what a gate rejects
+ok  a rejection with a quoted line creates a corrective task; a second review approves
+ok  a rejection that keeps coming with evidence fails the run
+ok  a rejection that quotes nothing real does not overturn the executed checks
+ok  expected command output comes only from passing tests
+ok  a program that alters the result on the command line is caught
+ok  a README that runs the template placeholder is rejected
+ok  a program may write its data while being validated; the project is not touched
+ok  the debugger steps in after a failed correction, and the memory records both attempts
+ok  a regression goes back to the best checkpoint, which can also be restored later
+ok  restoring a checkpoint never overwrites later changes
+ok  a command written in the request must run, in order, with persisted data
+28 tests passed
+ok  a specification with headings keeps every line under a requirement
+ok  the served application gets no network and answers through the virtual loopback
+ok  static checks and API cases refuse what cannot be verified
+ok  a page without the elements its script uses is the file to fix; a stray name is the script's fault
+ok  the standard static file server works inside the sandbox
+ok  architect, planner, specialists, QA and reviewer build a web application and fix its defect
+6 tests passed
+ok  computable results are decided without asking any model
+ok  1. correct code, wrong QA: the expectation is replaced and the code is not touched
+ok  2. wrong code, correct QA: the developer gets it
+ok  3. wrong code and a QA that agrees with it: both get fixed
+ok  an expectation nothing supports leaves the requirement unresolved and the code alone
+ok  4. a reviewer that invents a requirement is dismissed
+ok  5. a correction that breaks something else is undone or fixed before completing
+ok  6. a test that asserts nothing is not accepted
+ok  7. incompatible demands: the executed evidence wins over the reviewer
+ok  8. the same failed solution again and again ends the run as no progress
+ok  9. a test that changes stored data does not affect the next one
+ok  10. differences in output format that nobody asked about are not defects
+12 tests passed
+ok  1. a resource refused by the sandbox is an environment error, not the developer's
+ok  2. a script that looks for missing elements sends the fix to the page
+ok  3. the same error without improvement changes strategy and then stops
+ok  4. frontend and backend with different routes are refused with evidence
+ok  5. a module used without importing it is caught before the server starts
+ok  6. changing files without improving anything does not reset the counter
+ok  7. the debugger's file is evaluated and put in the corrective task
+ok  8. high temperatures reduce the load, pause and stop
+ok  9. reaching 90 °C cuts the run even while no model is answering
+9 tests passed
+ok  1-3 detection: installed, missing, signed out, incompatible; no personal data kept
+ok  4-5 Ollama available and unavailable
+ok  6-8, 25 project settings: saved, changed, sanitized and optional
+ok  11 stream-json: partial chunks, several events per chunk, unknown and broken lines, no private reasoning
+ok  12-15 crash, cancellation, timeout and usage limit end the execution honestly
+ok  plan quota: pause with a checkpoint, no other provider, resume after renewal
+ok  billing: nothing runs unconfirmed, and usage credits or an API key reported mid-run stop it
+ok  arguments: confined, no permission bypass, no shell, prompt off the command line
+ok  17-21, 23 full loop on the fake CLI: separate sessions, staged files, tokens, independent validation
+ok  9-10 an agent with its own provider uses it; the rest inherit
+ok  16, 22 without authorization or permission nothing happens, and there is no fallback
+ok  24 after a provider failure the next run works
+12 tests passed
+ok  a Max account is allowed only after the person confirms; nothing personal is kept
+ok  API keys, other tokens and cloud providers block, showing names only
+ok  settings that move the bill, and unreadable ones, block
+ok  account changes and unknown configurations block
+ok  every Claude process MateIDE starts goes through the gate
+ok  native install: agents, skills and hook, keeping what exists and refusing links out
+ok  native loop state: start, delegations, quota pause, no new delegations, resume
+ok  native loop state is recorded even if the slash command never reaches the hook
+ok  the hook refuses the same variables as the policy
+9 tests passed
+ok  the catalog has the core and specialist agents, each with its own definition
+ok  creates a project with template, agents, instructions and a Git repository without commits
+ok  every template is valid Python where it has Python, and its tests pass
+ok  never overwrites and rejects bad names, parents, branches and nested repositories
+ok  a failed creation removes only what it created
+ok  the registry keeps the trusted record outside the project
+6 tests passed
+ok  tokens are counted once per response and match the usage screen
+ok  agents: eight launches, the stopped one is cancelled, none is left running
+ok  parallel durations are not added twice
+ok  test counts come from runner output, never from a sentence
+ok  the real run without result.json is finished with incomplete validation
+ok  full completion needs a result that matches what was observed
+ok  turn ended with a subagent working is still running
+ok  reviewer working is validating; a fix after the review is correcting
+ok  turn ended with pending tasks waits for the person, not completed
+ok  a lost ending never becomes success
+ok  permission, usage limit and cancellation come from the hook
+ok  one completion notice, none per subagent, and none again after a restart
+ok  a run that ended while MateIDE was closed is told after restarting
+ok  history found on first sight is not announced
+ok  a later run's plan does not rewrite what an earlier one did
+ok  notification settings are respected and saved
+ok  the automatic loop only announces what is worth it
+ok  hook: ids, background agents, a second start and waiting are recorded
+ok  the installer refreshes only files of its own that nobody edited
+ok  evidence: complete, sanitized and limited to the project
+20 lifecycle tests passed
+ok  invocations are separated, and a resumed agent counts twice
+ok  per-invocation tokens add up to the session total
+ok  static analysis reports dependencies and risks without running anything
+ok  what the records do not say stays unknown
+ok  the report has the required structure and both archives
+ok  secrets, personal data and .env never reach the files
+ok  agent text cannot become markup or a spreadsheet formula
+ok  diffs keep only what changed, with context
+8 audit tests passed
+ok  the same content gives the same revision, wherever and whenever it was written
+ok  each kind of change moves only its own hash
+ok  created, modified, renamed and deleted files are told apart
+ok  empty, binary and Unicode-named files are hashed as they are
+ok  making a file executable is a change
+ok  links are recorded, never followed, and pipes are never opened
+ok  reports, logs, captures and MateIDE's own files change nothing
+ok  code cannot hide in an excluded folder, and dependencies and agent settings count
+ok  a snapshot writes nothing
+ok  databases of versions 1 to 6 migrate keeping their runs, with a backup
+ok  opening a migrated database again changes nothing
+ok  a migration that fails leaves the database as it was
+ok  an invocation is on disk before the provider is called, and keeps how it ended
+ok  a failed call is recorded with its partial changes, and secrets are masked
+ok  an interrupted invocation becomes UNKNOWN and is not repeated until reconciled
+ok  if the workspace cannot be read afterwards the outcome is unknown, never completed
+ok  the same problem is one finding, and nothing non-blocking is lost
+ok  an agent can only claim a correction; verifying takes the bound test on the current revision
+ok  accepting or dismissing takes a person and a reason; wrong transitions throw
+ok  nobody approves their own work
+ok  a reply cannot carry identity, hashes, states, times or test results
+ok  the database refuses results for a revision that was never recorded
+ok  network isolation is only accepted when it is proven
+23 foundation tests passed
+ok  the capabilities say what this machine can and cannot run
+ok  an http.server handler is tested in process, with sockets still refused
+ok  a test that needs a socket is UNSUPPORTED_ENVIRONMENT and never counted as passed
+ok  failures, skips, empty suites, exits and forged reports are not passes
+ok  syntax errors are found without running the code
+ok  only the listed transitions exist, and final states are final
+ok  a plan must cover its criteria, have a smoke and a protected suite
+ok  a full cycle completes only after tests, review, QA and every gate
+ok  a failing test opens a finding that the fix closes only by turning it green
+ok  a review finding needs a fix and a new independent approval
+ok  a mandatory HTTP suite blocks at planning with a concrete reason
+ok  sockets found only while testing also block, never complete
+ok  editing the workspace after validation sends it back
+ok  removing tests or leaving one outside the plan fails integrity
+ok  a criterion only a person can judge waits for a person
+ok  hard limits are refused before invoking, and exhaustion blocks
+ok  after a crash mid-write, the work on disk is found and tested, not repeated
+ok  an untouched workspace resumes where it was, and a usage limit keeps its reset time
+ok  the engine's own loop neither recovers nor resumes these executions
+ok  every state change is recorded with where it came from
+20 execution tests passed
+ok  complete evidence passes (control)
+ok  the scenario of the external review no longer passes
+ok  a reviewer that leaves a criterion out does not approve it
+ok  QA references must exist, cover the criterion and agree with the run
+ok  evidence of another revision or execution, or contradictory, is rejected
+ok  a protected suite that covers only one criterion is not enough
+ok  the smoke mark proves nothing without a demonstrated level
+ok  only a product handler that answers demonstrates IN_PROCESS
+ok  with both suites red, fixing only add verifies only its finding
+ok  with both suites red, fixing only mul verifies only its finding
+ok  a finding stays open when its suite disappears or stops being the same check
+ok  a general approval closes nothing it does not name
+ok  a review verdict needs a real finding, a real file and one answer
+ok  10 active minutes, 8 hours paused and 5 active minutes are 15 active minutes
+ok  after a crash and restart, the closed time is not active time
+ok  provider and testing time are counted apart
+ok  a contract that requires a started application blocks, and a plan cannot lower it
+ok  a checkpoint restores the exact content, stores it once and leaves secrets out
+ok  a branch has its own folder, budget and evidence, and never changes its parent
+ok  a checkpoint of an unrelated execution is refused
+ok  new instructions void the evidence gathered before them
+ok  the new tables arrive on a database of the previous version without losing runs
+22 hardening tests passed

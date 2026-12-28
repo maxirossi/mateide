@@ -1,0 +1,173 @@
+
+> test
+> node scripts/test-foundations.mjs && node scripts/test-execution.mjs && node scripts/test-hardening.mjs && node scripts/test-provenance.mjs && node scripts/test-executor.mjs && node scripts/test-workflow.mjs
+
+ok  the same content gives the same revision, wherever and whenever it was written
+ok  each kind of change moves only its own hash
+ok  created, modified, renamed and deleted files are told apart
+ok  empty, binary and Unicode-named files are hashed as they are
+ok  making a file executable is a change
+ok  links are recorded, never followed, and pipes are never opened
+ok  reports, logs, captures and MateIDE's own files change nothing
+ok  code cannot hide in an excluded folder, and dependencies and agent settings count
+ok  a snapshot writes nothing
+ok  databases of versions 1 to 7 migrate keeping their runs, with a backup
+ok  opening a migrated database again changes nothing
+ok  a migration that fails leaves the database as it was
+ok  an invocation is on disk before the provider is called, and keeps how it ended
+ok  a failed call is recorded with its partial changes, and secrets are masked
+ok  an interrupted invocation becomes UNKNOWN and is not repeated until reconciled
+ok  if the workspace cannot be read afterwards the outcome is unknown, never completed
+ok  the same problem is one finding, and nothing non-blocking is lost
+ok  an agent can only claim a correction; verifying takes the bound test on the current revision
+ok  accepting or dismissing takes a person and a reason; wrong transitions throw
+ok  nobody approves their own work
+ok  a reply cannot carry identity, hashes, states, times or test results
+ok  the database refuses results for a revision that was never recorded
+ok  network isolation is only accepted when it is proven
+
+23 foundation tests passed
+ok  the capabilities say what this machine can and cannot run
+ok  an http.server handler is tested in process, with sockets still refused
+ok  a test that needs a socket is UNSUPPORTED_ENVIRONMENT and never counted as passed
+ok  failures, skips, empty suites, exits and forged reports are not passes
+ok  syntax errors are found without running the code
+ok  only the listed transitions exist, and final states are final
+ok  a plan must cover its criteria, have a smoke and a protected suite
+ok  a full cycle completes only after tests, review, QA and every gate
+ok  a failing test opens a finding that the fix closes only by turning it green
+ok  a review finding needs a fix and a new independent approval
+ok  a mandatory HTTP suite blocks at planning with a concrete reason
+ok  sockets found only while testing also block, never complete
+ok  editing the workspace after validation sends it back
+ok  removing tests or leaving one outside the plan fails integrity
+ok  a criterion only a person can judge waits for a person
+ok  hard limits are refused before invoking, and exhaustion blocks
+ok  after a crash mid-write, the work on disk is found and tested, not repeated
+ok  an untouched workspace resumes where it was, and a usage limit keeps its reset time
+ok  the engine's own loop neither recovers nor resumes these executions
+ok  every state change is recorded with where it came from
+
+20 execution tests passed
+ok  complete evidence passes (control)
+ok  the scenario of the external review no longer passes
+ok  a reviewer that leaves a criterion out does not approve it
+ok  QA references must exist, cover the criterion and agree with the run
+ok  evidence of another revision or execution, or contradictory, is rejected
+ok  a protected suite that covers only one criterion is not enough
+ok  the smoke mark proves nothing without a demonstrated level
+ok  only a product handler that answers demonstrates IN_PROCESS
+ok  with both suites red, fixing only add verifies only its finding
+ok  with both suites red, fixing only mul verifies only its finding
+ok  a finding stays open when its suite disappears or stops being the same check
+ok  a general approval closes nothing it does not name
+ok  a review verdict needs a real finding, a real file and one answer
+ok  10 active minutes, 8 hours paused and 5 active minutes are 15 active minutes
+ok  after a crash and restart, the closed time is not active time
+ok  provider and testing time are counted apart
+ok  a contract that requires a started application blocks, and a plan cannot lower it
+ok  a checkpoint restores the exact content, stores it once and leaves secrets out
+ok  a branch has its own folder, budget and evidence, and never changes its parent
+ok  a checkpoint of an unrelated execution is refused
+ok  new instructions void the evidence gathered before them
+ok  the new tables arrive on a database of the previous version without losing runs
+
+22 hardening tests passed
+ok  the same content is stored once
+ok  contents, versions and closed snapshots cannot be rewritten
+ok  the record is what the provider got, written before it was called
+ok  references that do not exist are refused
+ok  a failed call keeps its record and says it failed
+ok  every change of a definition is a new version, and history keeps the old ones
+ok  prompt, agent and configuration are told apart
+ok  secrets are masked on disk and the two hashes say so
+ok  what a provider does not tell stays empty
+ok  a person replaces a decision and both stay, linked
+ok  a proposal cannot replace what a person confirmed afterwards
+ok  long instructions are kept whole or refused, never cut
+ok  an instruction reaches the prompts in its scope, and the record says which
+ok  an instruction changes no rule: it is only text for the model
+ok  a branch sees what existed at the fork and never changes its parent
+ok  comparing branches counts the common work once and each side only for itself
+ok  a branch of a branch still counts each invocation once
+ok  work recorded without snapshots can still be read and compared
+ok  a version 7 database gains provenance without losing its history
+ok  records survive closing and opening the database
+ok  IN_PROCESS is the default, and a requirement that asks for more raises it
+ok  removing an execution without branches takes its records and leaves shared contents
+
+22 provenance tests passed
+ok  1. a successful invocation applies the change and records everything
+ok  2. an answer of the wrong shape fails and applies nothing, and its usage is kept
+ok  3. cut JSON is an invalid response, not a result
+ok  4. a provider that never answers times out, even if it ignores the signal
+ok  5. a cancelled invocation is never a success, whatever arrives afterwards
+ok  6. a rate limit is recorded as one, with no fallback
+ok  7. no invocation once the budget is spent
+ok  8. without permission the provider is not called
+ok  9. changes outside the task are refused whole
+ok  10. a reviewer that edits files approves nothing
+ok  11. an interruption before saving leaves an unknown result that is not repeated
+ok  12. the person's instruction is in the prompt the architect receives, and the old decision stays
+ok  13 and 14. a new agent version and a different prompt are told apart
+ok  15. what looks like a secret is not stored, in any table
+ok  15b. HASH_ONLY and DISABLED keep no prompt and no response anywhere
+ok  16. deleting an execution keeps what another one shares, and removes the rest
+ok  16b. retention removes old prompt text and keeps hashes and history
+ok  17. the same request id calls the provider once
+ok  18. a provider without what the role needs is not used
+ok  18b. a provider with no file tools gets the files and answers with them
+ok  19. if the result cannot be saved, it is unknown and never completed
+ok  20. a half-applied change is undone, and one left by a crash is reconciled
+ok  a finding cannot widen what the debugger may write beyond the plan
+ok  review and result records stay readable when they quote something that looks like a password
+ok  a local model is cut at the pause temperature, an external one is not
+ok  mandatory context is never cut: it fits whole or says why not
+ok  state and dependencies are checked before anything
+ok  the Ollama and Claude adapters speak the same contract, without running a model
+ok  what the requirement asks is read with its negations, in Spanish and English
+ok  the planner cannot lower what the requirement asks; the person can, and it is recorded
+ok  the planner's proposal is taken through the executor
+ok  every earlier version migrates, keeping history and references
+ok  an interrupted migration changes nothing from that step on, and the original copy survives
+ok  the backup can be put back and opened again
+
+34 executor tests passed
+ok  01. a one-task workflow ends verified by the gates, not by any claim
+ok  02. dependent tasks run in order, priority first among the ready, the same way every time
+ok  03. the full specification flow, and what the model infers is not taken as asked
+ok  04. QA's test fails, it is classified, diagnosed, corrected and regression tested
+ok  05. a correction that breaks what worked is seen as a regression and corrected
+ok  06. a wrong expectation is not sent to the developer; a person settles it
+ok  07. a test that cannot run here blocks, and nobody is asked to fix the code
+ok  08. a task that needs an agent nobody has stops before implementing
+ok  09. a circular plan is rejected, retried a limited number of times, then blocked
+ok  10. without permission nothing is called; with it, the same execution goes on
+ok  11. a spent budget stops the loop
+ok  12. the provider's quota pauses until a person resumes
+ok  13. a pause between tasks starts nothing new
+ok  14. a pause during a call: after it, or cutting it
+ok  15. a cancellation is final and persisted, and a provider that goes on is not called stopped
+ok  16. after a crash the loop recovers, reconciles and does not repeat work that is proven
+ok  17. a retry uses a new id and duplicates nothing
+ok  18. without progress the strategy changes once and then the loop stops
+ok  19. evidence of an earlier revision completes nothing
+ok  20. whoever wrote the work cannot approve it
+ok  21. a new instruction of the person reaches the next agent
+ok  22. a model cannot replace what a person decided
+ok  23. a twenty-step workflow keeps a checkpoint per step
+ok  24 and 25. stepping in on step 15 redoes it and what depends on it, and nothing else
+ok  26. the same change as an alternative leaves the original untouched
+ok  27. an ambiguous requirement is asked about before anything is built
+ok  28. evidence that does not cover everything never completes
+ok  29. HASH_ONLY and DISABLED keep no requirement and no instruction, and say what recovery needs
+ok  30. two controllers never run the same execution
+ok  without kept responses a correction with all its phases still ends
+ok  a pause and resume does not give a failing correction new chances
+ok  after a new plan only the tasks that changed are built again
+ok  an override cannot slip a real provider into the loop
+ok  a protected test that does not compile goes back to QA, not to the developer
+ok  environment, design and doubt each stop the loop without asking for a correction
+ok  real providers stay switched off for the loop
+
+36 workflow tests passed

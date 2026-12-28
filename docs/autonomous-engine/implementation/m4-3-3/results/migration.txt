@@ -1,0 +1,4 @@
+version 9 -> 10 (expected 10)
+integrity: ok; broken references: 0; tables that lost rows: none
+  ai_runs: 1 -> 1
+OK

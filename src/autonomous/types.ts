@@ -83,6 +83,9 @@ export const DEFAULT_PARAMS: InferenceParams = { numCtx: 4096, numThread: 4, tem
 
 export type EventType =
   | "run.created" | "contract.created" | "agent.selected" | "checkpoint.saved" | "checkpoint.restored" | "run.started" | "run.paused" | "run.resumed" | "run.completed" | "run.failed" | "run.cancelled" | "run.blocked" | "run.interrupted" | "run.paused_usage_limit"
+  | "state.changed"
+  | "invocation.started" | "context.prepared" | "prompt.prepared" | "provider.started" | "provider.progress" | "artifact.changed" | "usage.updated" | "decision.recorded" | "workflow.step"
+  | "invocation.completed" | "invocation.failed" | "invocation.cancelled" | "invocation.rate_limited" | "invocation.unknown"
   | "agent.started" | "agent.completed"
   | "task.created" | "task.assigned" | "task.completed" | "task.failed" | "task.retrying"
   | "tool.requested" | "tool.started" | "tool.completed" | "tool.failed"
