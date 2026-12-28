@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startWebApp } from "../../src/autonomous/webhost.ts";
 
-export async function acceptNotes(project) {
+/** `edit` adds the checks of the milestone 0.5 prompt, which also asks to change a note. */
+export async function acceptNotes(project, { edit = false } = {}) {
   const checks = {};
   const copy = mkdtempSync(join(tmpdir(), "mate-notes-"));
   const sources = (dir) => readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? sources(join(dir, f)) : [join(dir, f)]));
@@ -57,6 +58,19 @@ export async function acceptNotes(project) {
       const code = sources(copy).filter((f) => /\.(js|html)$/.test(f)).map((f) => readFileSync(f, "utf8")).join("\n");
       return code.includes("/api/notes") && /["']DELETE["']/.test(code) && /["']POST["']/.test(code);
     });
+    if (edit) {
+      await check("edits a note", async () => {
+        const made = (await call("POST", "/api/notes", { text: "before" })).json;
+        const r = await call("PUT", `/api/notes/${made.id}`, { text: "after" });
+        return r.status === 200 && (await has("after")) && !(await has("before"));
+      });
+      await check("rejects an empty edit and an unknown id", async () => {
+        const made = (await call("POST", "/api/notes", { text: "kept" })).json;
+        const empty = await call("PUT", `/api/notes/${made.id}`, { text: "" });
+        const unknown = await call("PUT", "/api/notes/999999", { text: "x" });
+        return empty.status === 400 && unknown.status === 404 && (await has("kept"));
+      });
+    }
     await check("README says how to start", () => existsSync(join(copy, "README.md")) && /python3 app\.py/.test(readFileSync(join(copy, "README.md"), "utf8")));
   } finally {
     app?.close();

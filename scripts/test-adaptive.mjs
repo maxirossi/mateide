@@ -218,9 +218,11 @@ await test("7. the debugger's file is evaluated and put in the corrective task",
 
 await test("8. high temperatures reduce the load, pause and stop", async () => {
   const g = new ThermalGovernor();
-  assert.deepEqual([70, 80, 85, 90, 87, 84, 79, 74].map((t) => g.update(t)), ["normal", "warn", "throttle", "pause", "pause", "throttle", "warn", "normal"]);
-  assert.deepEqual([93, 40].map((t) => g.update(t)), ["stop", "stop"], "a critical stop is not lifted by cooling down");
+  assert.deepEqual([70, 78, 83, 87, 84, 81, 76, 72].map((t) => g.update(t)), ["normal", "warn", "throttle", "pause", "pause", "throttle", "warn", "normal"]);
+  assert.deepEqual([90, 40].map((t) => g.update(t)), ["stop", "stop"], "a critical stop is not lifted by cooling down");
   assert.equal(new ThermalGovernor().update(null), "stop");
+  assert.equal(new ThermalGovernor().update(89.9), "pause");
+  assert.equal(new ThermalGovernor().update(90), "stop");
 
   const hwmon = mkdtempSync(join(tmp, "hwmon-"));
   for (const [dir, name, label, value] of [["hwmon0", "nvme", "Composite", "95000"], ["hwmon1", "k10temp", "Tctl", "61500"]]) {
@@ -231,7 +233,7 @@ await test("8. high temperatures reduce the load, pause and stop", async () => {
   }
   assert.equal(findCpuSensor(hwmon, hwmon).read(), 61.5, "the CPU, not the disk");
 
-  let temperature = 87;
+  let temperature = 85;
   const monitor = () => new ThermalMonitor({ label: "fake", read: () => temperature }, { pollMs: 5, recordMs: 0, maxCooldownMs: 2000 });
   const slow = await run({ provider: fake(), thermal: monitor() });
   assert.equal(slow.run.status, "completed", slow.why());
@@ -242,7 +244,7 @@ await test("8. high temperatures reduce the load, pause and stop", async () => {
     thermal: monitor(),
     provider: fake({
       onChat: (request, count) => count === 2 && new Promise((_, reject) => {
-        temperature = 91;
+        temperature = 88;
         setTimeout(() => (temperature = 50), 60);
         request.signal.addEventListener("abort", () => reject(new Error("aborted")));
       }),
@@ -259,7 +261,7 @@ await test("8. high temperatures reduce the load, pause and stop", async () => {
     thermal,
     provider: fake({
       onChat: (request) => new Promise((_, reject) => {
-        temperature = 95;
+        temperature = 90;
         request.signal.addEventListener("abort", () => reject(new Error("aborted")));
       }),
     }),
@@ -273,8 +275,8 @@ await test("8. high temperatures reduce the load, pause and stop", async () => {
     thermal: monitor(),
     provider: fake({
       onChat: (request) => new Promise((_, reject) => {
-        temperature = 91;
-        setTimeout(() => (temperature = 94), 40);
+        temperature = 88;
+        setTimeout(() => (temperature = 90), 40);
         request.signal.addEventListener("abort", () => reject(new Error("aborted")));
       }),
     }),
@@ -285,6 +287,31 @@ await test("8. high temperatures reduce the load, pause and stop", async () => {
   const again = await run({ thermal });
   assert.equal(again.run.reason, "thermal_critical");
   assert.equal(again.provider.calls.length, 0, "it does not start again by itself");
+});
+
+/** Heats the CPU while a command runs: the command only ends because the guard aborts it. */
+function slowSandbox(heat) {
+  const slow = Object.create(sandbox);
+  slow.python = async (options) => {
+    if (!options.signal?.aborted) {
+      heat();
+      await new Promise((done) => options.signal.addEventListener("abort", done, { once: true }));
+    }
+    return sandbox.python(options);
+  };
+  return slow;
+}
+
+await test("9. reaching 90 °C cuts the run even while no model is answering", async () => {
+  let temperature = 50;
+  const cut = await run({
+    thermal: new ThermalMonitor({ label: "fake", read: () => temperature }, { pollMs: 5, recordMs: 0 }),
+    provider: fake(),
+    sandbox: slowSandbox(() => (temperature = 90)),
+  });
+  assert.equal(cut.run.reason, "thermal_critical", cut.why());
+  assert.equal(cut.run.status, "blocked");
+  assert.deepEqual(cut.provider.unloaded, ["m"]);
 });
 
 rmSync(tmp, { recursive: true, force: true });

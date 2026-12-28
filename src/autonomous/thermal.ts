@@ -10,7 +10,8 @@ export interface ThermalPolicy {
   /** A level is left only this many degrees below where it started. */
   hysteresis: number;
 }
-export const DEFAULT_THERMAL: ThermalPolicy = { warn: 80, throttle: 85, pause: 90, stop: 93, hysteresis: 5 };
+/** At `stop` the run is cut: every process MateIDE started for it is killed. */
+export const DEFAULT_THERMAL: ThermalPolicy = { warn: 78, throttle: 83, pause: 87, stop: 90, hysteresis: 5 };
 
 export const LEVELS = ["normal", "warn", "throttle", "pause", "stop"] as const;
 export type ThermalLevel = (typeof LEVELS)[number];
@@ -103,7 +104,7 @@ export class ThermalMonitor {
   constructor(sensor: CpuSensor, options: ThermalOptions = {}) {
     this.sensor = sensor;
     this.governor = new ThermalGovernor(options.policy);
-    this.pollMs = options.pollMs ?? 2000;
+    this.pollMs = options.pollMs ?? 1000;
     this.recordMs = options.recordMs ?? 10_000;
     this.maxCooldownMs = options.maxCooldownMs ?? 15 * 60_000;
   }

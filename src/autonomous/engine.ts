@@ -14,12 +14,15 @@ import { ANALYSIS_SCRIPT, documentedCommands, entryPoint, executionProblem, find
 import { ProviderError, type ChatResult, type InferenceProvider } from "./ollama.ts";
 import { graphError } from "./machine.ts";
 import { PermissionManager } from "./permissions.ts";
+import { finalEvent, metricsOf, WRITE_TOOLS } from "./providers/claude-cli.ts";
+import { EXTERNAL_PROVIDERS, PROVIDER_IDS, PROVIDER_NAMES, sanitizeOverrides, type AgentOverride } from "./providers/config.ts";
+import type { AgentExecutionEvent } from "./providers/types.ts";
 import type { Sandbox } from "./sandbox.ts";
 import { developerFormat, developerSchema, parseJson, parsePlan, planSchema, parseQaTests, qaTestsFormat, diagnosisSchema, reviewSchema, type Diagnosis, type DeveloperReply, type Parsed, type Plan, type PlanTask, type QaCase, type QaTests, type Review, type Schema } from "./schema.ts";
-import { Store, type RunRow, type TaskRow } from "./store.ts";
+import { nowIso, Store, type RunRow, type TaskRow } from "./store.ts";
 import { IsolationError, ToolRegistry, type ToolContext, type ToolResult } from "./tools.ts";
 import {
-  DEFAULT_LIMITS, DEFAULT_PARAMS, type AgentProfile, type Capability, type EventType, type InferenceParams, type PermissionChoice, type PermissionRequest,
+  DEFAULT_LIMITS, DEFAULT_PARAMS, type AgentProfile, type Capability, type EventType, type InferenceParams, type ProviderId, type PermissionChoice, type PermissionRequest,
   type LiveState, type RunDetail, type RunEvent, type RunLimits, type RunStatus, type RunSummary, type StartRunRequest, type TaskView, type TestEvidence,
 } from "./types.ts";
 import { startWebApp } from "./webhost.ts";
@@ -40,7 +43,12 @@ const MAX_REVIEW_ROUNDS = 2;
 
 export interface EngineDeps {
   store: Store;
+  /** The local (Ollama) provider. */
   provider: InferenceProvider;
+  /** The other providers. A run never moves from one to another on its own. */
+  providers?: Partial<Record<ProviderId, InferenceProvider>>;
+  /** True only if the person authorized sending this folder to that external provider. */
+  authorized?: (provider: ProviderId, root: string) => boolean;
   sandbox: Sandbox;
   /** App-owned folder for QA tests; never inside a workspace. */
   dataDir: string;
@@ -56,6 +64,15 @@ export interface EngineDeps {
   thermal?: ThermalMonitor | null;
   preflight?: typeof runPreflight;
 }
+
+interface ExternalLimits { maxTurns: number; maxBudgetUsd?: number }
+/** What params_json holds. Runs recorded before providers existed have none of the last three. */
+type StoredParams = InferenceParams & { provider?: ProviderId; overrides?: Record<string, AgentOverride>; external?: ExternalLimits & { tokenBudget: number } };
+
+/** Agent runtimes send their own long instructions with every request, so budgets are far larger than a local model's. */
+const EXTERNAL_DEFAULTS = { maxTurns: 20, tokenBudget: 600_000 };
+const EXTERNAL_PARAMS = { numCtx: 100_000, numPredict: 16_000 };
+const clamp = (value: unknown, fallback: number, min: number, max: number) => (typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback);
 
 class Stop extends Error {
   status: "failed" | "blocked" | "cancelled";
@@ -96,6 +113,11 @@ interface Active {
   execRoot: string | null;
   web: boolean;
   interrupting: boolean;
+  /** Set by the thermal guard when it cuts the run. */
+  overheat: { temperature: number | null } | null;
+  provider: ProviderId;
+  overrides: Record<string, AgentOverride>;
+  external: ExternalLimits;
   done: Promise<void>;
   limits: RunLimits;
   /** Set when the run works on a project MateIDE created. */
@@ -355,23 +377,32 @@ export class Engine {
     if (this.active) return { ok: false, error: "Another run is already in progress." };
     const prompt = typeof req.prompt === "string" ? req.prompt.trim() : "";
     if (!prompt || prompt.length > MAX_PROMPT) return { ok: false, error: `The requirement must have between 1 and ${MAX_PROMPT} characters.` };
-    if (typeof req.model !== "string" || !/^[\w./:-]{1,120}$/.test(req.model)) return { ok: false, error: "Select a model." };
+    if (typeof req.model !== "string" || !/^[\w./:\[\]-]{1,120}$/.test(req.model)) return { ok: false, error: "Select a model." };
+    const provider = req.provider ?? "ollama";
+    if (!PROVIDER_IDS.includes(provider)) return { ok: false, error: "Unknown AI provider." };
+    const overrides = sanitizeOverrides(req.overrides);
     const ws = validateWorkspace(req.workspace, this.forbidden(), false, this.deps.home);
     if (!ws.ok) return ws;
     const mode = this.workspaceMode(ws.root);
     if (!mode.ok) return mode;
     const wsId = workspaceId(ws.root);
+    for (const id of new Set([provider, ...Object.values(overrides).map((o) => o.provider)])) {
+      if (EXTERNAL_PROVIDERS.includes(id) && !this.deps.authorized?.(id, ws.root)) {
+        return { ok: false, error: `${PROVIDER_NAMES[id]} is an external service and this folder is not authorized to be sent to it.` };
+      }
+    }
+    const external = { maxTurns: clamp(req.maxTurns, EXTERNAL_DEFAULTS.maxTurns, 2, 60), tokenBudget: clamp(req.tokenBudget, EXTERNAL_DEFAULTS.tokenBudget, 10_000, 10_000_000), ...(typeof req.maxBudgetUsd === "number" && req.maxBudgetUsd > 0 && { maxBudgetUsd: Math.min(100, req.maxBudgetUsd) }) };
     const params: InferenceParams = { ...DEFAULT_PARAMS, ...this.deps.params };
     if (Number.isInteger(req.numCtx)) params.numCtx = Math.min(32_768, Math.max(2048, req.numCtx!));
     if (isWebRequest(prompt)) Object.assign(params, WEB_PARAMS);
     params.numPredict = Math.min(params.numPredict, Math.floor(params.numCtx / 2));
     const runId = randomUUID();
     try {
-      this.store.createRun({ id: runId, workspaceId: wsId, workspacePath: ws.root, prompt, model: req.model, paramsJson: JSON.stringify(params) });
+      this.store.createRun({ id: runId, workspaceId: wsId, workspacePath: ws.root, prompt, model: req.model, paramsJson: JSON.stringify({ ...params, provider, overrides, external } satisfies StoredParams) });
     } catch {
       return { ok: false, error: "This workspace already has an unfinished run." };
     }
-    this.emit("run.created", runId, { workspace: ws.root, model: req.model, mode: mode.mode });
+    this.emit("run.created", runId, { workspace: ws.root, model: req.model, provider, mode: mode.mode });
     this.launch(this.store.getRun(runId)!);
     return { ok: true, runId };
   }
@@ -483,6 +514,14 @@ export class Engine {
     await a.done;
   }
 
+  /** The budget this run really has: an external provider has its own, chosen when it started. */
+  private budgetOf(run: RunRow): number {
+    if (this.active?.runId === run.id) return this.active.limits.tokenBudget;
+    const { external, provider, overrides } = JSON.parse(run.paramsJson) as StoredParams;
+    const usesExternal = [provider ?? "ollama", ...Object.values(overrides ?? {}).map((o) => o.provider)].some((id) => EXTERNAL_PROVIDERS.includes(id));
+    return usesExternal && external ? external.tokenBudget : this.limits.tokenBudget;
+  }
+
   detail(runId: string): RunDetail | null {
     const run = this.store.getRun(runId);
     if (!run) return null;
@@ -493,7 +532,7 @@ export class Engine {
       events: this.store.events(runId),
       usage: { total: this.store.totals(runId), byAgent: this.store.usage(runId, "agent_id"), byTask: this.store.usage(runId, "task_id") },
       pending: this.active?.runId === runId ? this.pendingPermission() : null,
-      tokenBudget: this.limits.tokenBudget,
+      tokenBudget: this.budgetOf(run),
       live: this.live(runId),
     };
   }
@@ -511,7 +550,7 @@ export class Engine {
       task: task?.title ?? null, iteration: task?.attempts ?? 0, strategy: now.strategy,
       requirementsPassed: requirements.filter((r) => r.status === "passed").length, requirementsTotal: this.store.contract<RequirementContract>(runId)?.requirements.length ?? 0,
       testsPassed: now.testsPassed, testsFailed: now.testsFailed, corrections: now.corrections,
-      remainingRequests: Math.max(0, limits.maxLlmRequests - totals.requests), remainingTokens: Math.max(0, limits.tokenBudget - totals.totalTokens),
+      remainingRequests: Math.max(0, limits.maxLlmRequests - totals.requests), remainingTokens: Math.max(0, this.budgetOf(this.store.getRun(runId)!) - totals.totalTokens),
       elapsedMs: a ? Math.round(this.activeMs(a)) : (this.store.getRun(runId)?.activeMs ?? 0), tokens: totals.totalTokens,
       lastError: now.lastError, lastCheckpoint: now.lastCheckpoint,
     };
@@ -533,15 +572,17 @@ export class Engine {
   // ---- run lifecycle
 
   private launch(run: RunRow) {
+    const { provider, overrides, external, ...params } = JSON.parse(run.paramsJson) as StoredParams;
     const testsDir = join(this.deps.dataDir, "runs", run.id, "qa");
     mkdirSync(testsDir, { recursive: true, mode: 0o700 });
     const a: Active = {
-      runId: run.id, root: run.workspacePath, wsId: run.workspaceId, model: run.model, requirement: run.prompt, params: JSON.parse(run.paramsJson) as InferenceParams, testsDir,
-      controller: new AbortController(), since: Date.now(), previousMs: run.activeMs, waitMs: 0, pausedMs: 0, paused: false, wake: null, pending: null, invalid: 0, taskId: null, evidence: null, interrupting: false, contract: this.store.contract<RequirementContract>(run.id) ?? buildContract(run.prompt), state: this.store.progress<{ state: RunState }>(run.id).at(-1)?.state ?? freshState(), known: new Map(), order: [], execRoot: null, web: isWebRequest(run.prompt),
+      runId: run.id, root: run.workspacePath, wsId: run.workspaceId, model: run.model, requirement: run.prompt, params, provider: provider ?? "ollama", overrides: overrides ?? {}, testsDir,
+      controller: new AbortController(), since: Date.now(), previousMs: run.activeMs, waitMs: 0, pausedMs: 0, paused: false, wake: null, pending: null, invalid: 0, taskId: null, evidence: null, interrupting: false, contract: this.store.contract<RequirementContract>(run.id) ?? buildContract(run.prompt), state: this.store.progress<{ state: RunState }>(run.id).at(-1)?.state ?? freshState(), known: new Map(), order: [], execRoot: null, overheat: null, external: { maxTurns: external?.maxTurns ?? EXTERNAL_DEFAULTS.maxTurns, maxBudgetUsd: external?.maxBudgetUsd }, web: isWebRequest(run.prompt),
       done: Promise.resolve(), limits: this.limits, project: this.projectAt(run.workspacePath),
     };
     if (a.project?.profile === "extended") a.limits = { ...this.limits, maxCorrections: 16, maxLlmRequests: 60, tokenBudget: 100_000 };
     if (a.web) a.limits = { ...this.limits, ...WEB_LIMITS, ...this.deps.limits };
+    if (external && [a.provider, ...Object.values(a.overrides).map((o) => o.provider)].some((id) => EXTERNAL_PROVIDERS.includes(id))) a.limits = { ...a.limits, tokenBudget: external.tokenBudget };
     this.active = a;
     // Deferred, so the caller gets the run id before the first event of the run.
     a.done = new Promise<void>((resolve) => setImmediate(resolve)).then(() => this.drive(a)).finally(() => {
@@ -549,18 +590,38 @@ export class Engine {
     });
   }
 
+  /** Watches the CPU during the whole run, not only while a model answers: tests and builds heat it too. */
+  private guard(a: Active): (() => void) | undefined {
+    return this.deps.thermal?.watch((reading) => {
+      if (reading.level !== "stop" || a.overheat || a.controller.signal.aborted) return;
+      a.overheat = { temperature: reading.temperature };
+      this.thermalRecord(a, { ...reading, record: true });
+      this.emit("thermal.critical", a.runId, { temperature: reading.temperature }, { agentId: "mate-orchestrator" });
+      // Aborting kills the sandbox and CLI process groups. A local model keeps computing until it is unloaded.
+      a.controller.abort();
+      a.wake?.();
+      if (a.provider !== "ollama" && !Object.values(a.overrides).some((o) => o.provider === "ollama")) return;
+      void this.deps.provider.unload?.(Object.values(a.overrides).find((o) => o.provider === "ollama")?.model ?? a.model).catch((error: unknown) => this.emit("thermal.warning", a.runId, { detail: `The model could not be unloaded: ${error instanceof Error ? error.message : String(error)}` }, { agentId: "mate-orchestrator" }));
+    });
+  }
+
   private async drive(a: Active) {
+    const stopGuard = this.guard(a);
     try {
       const hasTasks = this.store.tasks(a.runId).length > 0;
       this.store.setRunStatus(a.runId, hasTasks ? "running" : "planning");
       this.emit("run.started", a.runId, { resumed: hasTasks }, { agentId: "mate-orchestrator" });
       const isolation = await this.deps.sandbox.probe();
       if (!isolation.ok) throw new Stop("blocked", "isolation_unavailable", isolation.error);
-      try {
-        await this.deps.provider.assertLocalModel(a.model, a.controller.signal);
-      } catch (e) {
-        if (e instanceof ProviderError) throw new Stop("blocked", e.code === "cloud_model" ? "cloud_model" : "model_unavailable", e.message);
-        throw e;
+      // Every provider this run may call is checked before anything is planned.
+      const wanted = [{ id: a.provider, model: a.model }, ...Object.values(a.overrides).map((o) => ({ id: o.provider, model: o.model }))];
+      for (const { id, model } of new Map(wanted.map((w) => [`${w.id} ${w.model}`, w])).values()) {
+        try {
+          await this.providerFor(id).assertLocalModel(model, a.controller.signal);
+        } catch (e) {
+          if (e instanceof ProviderError) throw new Stop("blocked", e.code === "cloud_model" ? "cloud_model" : "model_unavailable", e.message);
+          throw e;
+        }
       }
       this.fixContract(a);
       if (a.web) await this.checkEnvironment(a);
@@ -578,12 +639,15 @@ export class Engine {
       await this.converge(a);
       this.finish(a, "completed", null, "");
     } catch (e) {
+      if (a.overheat) return this.finish(a, "blocked", "thermal_critical", a.overheat.temperature === null ? "The CPU temperature cannot be read." : `The CPU reached ${a.overheat.temperature} °C. Check the cooling before starting again.`);
       if (a.interrupting) return this.interrupt(a);
       if (a.controller.signal.aborted) return this.finish(a, "cancelled", "cancelled_by_user", "");
       if (e instanceof Stop) return this.finish(a, e.status, e.reason, e.message);
       if (e instanceof IsolationError) return this.finish(a, "blocked", "isolation_unavailable", e.message);
       if (e instanceof ContextOverflowError) return this.finish(a, "failed", "context_overflow", e.message);
       this.finish(a, "failed", "internal_error", e instanceof Error ? e.message : String(e));
+    } finally {
+      stopGuard?.();
     }
   }
 
@@ -719,50 +783,95 @@ export class Engine {
 
   // ---- model requests
 
+  private providerFor(id: ProviderId): InferenceProvider {
+    const provider = this.deps.providers?.[id] ?? (id === "ollama" ? this.deps.provider : undefined);
+    if (!provider) throw new Stop("blocked", "provider_unavailable", `${PROVIDER_NAMES[id]} is not available. MateIDE never switches provider on its own.`);
+    return provider;
+  }
+
+  /** An agent with its own setting uses it; every other one inherits the run's. */
+  private route(a: Active, agent: AgentProfile): { id: ProviderId; provider: InferenceProvider; model: string } {
+    const own = a.overrides[agent.id];
+    const id = own?.provider ?? a.provider;
+    return { id, provider: this.providerFor(id), model: own?.model ?? agent.model ?? a.model };
+  }
+
+  private executionEvent(a: Active, e: AgentExecutionEvent) {
+    const u = e.payload.usage;
+    this.emit(e.type, a.runId, {
+      providerId: e.providerId, detail: short(e.payload.detail ?? "", 200), tool: e.payload.tool ?? null, target: short(e.payload.target ?? "", 200),
+      ...(u && { inputTokens: u.inputTokens, outputTokens: u.outputTokens, cacheReadTokens: u.cacheReadTokens, turns: u.turns }),
+    }, { taskId: e.taskId, agentId: e.agentId });
+  }
+
   /** One structured request, retried while the answer is unusable. Every attempt is budgeted and accounted. */
-  private async ask<T>(a: Active, agent: AgentProfile, taskId: string | null, parts: ContextParts, format: Schema | undefined, parse: (text: string) => Parsed<T> | Promise<Parsed<T>>, warmth = 0): Promise<T> {
+  private async ask<T>(a: Active, agent: AgentProfile, taskId: string | null, parts: ContextParts, format: Schema | undefined, parse: (text: string) => Parsed<T> | Promise<Parsed<T>>, warmth = 0, native?: { cwd: string }): Promise<T> {
     let complaint = "";
     for (;;) {
       await this.gate(a);
       await this.cooled(a);
       const totals = this.store.totals(a.runId);
       if (totals.requests >= a.limits.maxLlmRequests) throw new Stop("failed", "llm_request_limit", `More than ${a.limits.maxLlmRequests} model requests.`);
-      const built = buildMessages({ ...parts, required: complaint ? [...parts.required, `Your previous answer was rejected: ${complaint}. Answer again.`] : parts.required }, a.params);
+      const route = this.route(a, agent);
+      const external = EXTERNAL_PROVIDERS.includes(route.id);
+      const base = external ? { ...a.params, ...EXTERNAL_PARAMS } : a.params;
+      const built = buildMessages({ ...parts, required: complaint ? [...parts.required, `Your previous answer was rejected: ${complaint}. Answer again.`] : parts.required }, base);
       const schemaCost = format ? estimateTokens(JSON.stringify(format)) : 0;
       const estimatedInput = built.estimatedTokens + schemaCost;
       const budget = Math.min(a.limits.tokenBudget - totals.totalTokens, agent.tokenBudget === null ? Infinity : agent.tokenBudget - (this.store.usage(a.runId, "agent_id")[agent.id]?.totalTokens ?? 0));
       if (estimatedInput >= budget) throw new Stop("failed", "token_budget_exhausted", `The token budget is exhausted (${totals.totalTokens} used).`);
       const requestId = randomUUID();
       const timeout = AbortSignal.timeout(Math.max(1, Math.min(a.web ? WEB_AGENT_TIMEOUT : agent.timeoutMs, a.limits.maxRunMs - this.activeMs(a))));
-      const usage = { requestId, runId: a.runId, taskId, agentId: agent.id, model: agent.model ?? a.model, workspaceId: a.wsId, estimatedInput };
-      this.emit("agent.started", a.runId, { model: usage.model }, { taskId, agentId: agent.id });
+      const usage = { requestId, runId: a.runId, taskId, agentId: agent.id, model: route.model, workspaceId: a.wsId, estimatedInput, provider: route.id };
+      this.emit("agent.started", a.runId, { model: usage.model, provider: route.id }, { taskId, agentId: agent.id });
+      const report = (type: AgentExecutionEvent["type"], detail?: string) => this.executionEvent(a, { runId: a.runId, taskId, agentId: agent.id, providerId: route.id, timestamp: nowIso(), type, payload: { detail } });
+      if (!route.provider.execute) report("execution.started");
       const hot = new AbortController();
       const stopWatching = this.deps.thermal?.watch((reading) => {
         this.thermalRecord(a, reading);
-        if (reading.level === "pause" || reading.level === "stop") hot.abort();
+        // Pausing helps a local model only: an external one would be cancelled and paid for twice.
+        if (reading.level === "stop" || (reading.level === "pause" && !external)) hot.abort();
       });
       let reply: ChatResult;
       try {
         // A retry at the same temperature would repeat the same unusable answer.
-        const params = { ...a.params, numCtx: agent.contextWindow ?? a.params.numCtx, temperature: Math.min(0.8, a.params.temperature + warmth + 0.3 * a.invalid) };
+        const params = { ...base, numCtx: agent.contextWindow ?? base.numCtx, temperature: Math.min(0.8, base.temperature + warmth + 0.3 * a.invalid) };
         if (this.deps.thermal?.governor.level === "throttle") {
           params.numThread = Math.max(1, Math.floor(params.numThread / 2));
           this.emit("thermal.throttled", a.runId, { threads: params.numThread }, { taskId, agentId: agent.id });
         }
-        reply = await this.deps.provider.chat({ model: usage.model, messages: built.messages, format, params, signal: AbortSignal.any([a.controller.signal, timeout, hot.signal]) });
+        const signal = AbortSignal.any([a.controller.signal, timeout, hot.signal]);
+        const onEvent = (e: AgentExecutionEvent) => this.executionEvent(a, e);
+        const scratch = native ? null : mkdtempSync(join(tmpdir(), "mate-ask-"));
+        try {
+          if (native) {
+            const started = Date.now();
+            const done = await finalEvent(route.provider.execute!({
+              runId: a.runId, taskId, agentId: agent.id, attemptId: null, cwd: native.cwd, system: built.messages[0].content, prompt: built.messages[1].content,
+              model: route.model, tools: WRITE_TOOLS, maxTurns: a.external.maxTurns, maxBudgetUsd: a.external.maxBudgetUsd,
+            }, signal), onEvent, signal);
+            reply = { content: done.payload.text ?? "", doneReason: "stop", metrics: metricsOf(done.payload.usage, Date.now() - started) };
+          } else {
+            reply = await route.provider.chat({ model: usage.model, messages: built.messages, format, params, signal, execution: { runId: a.runId, taskId, agentId: agent.id, cwd: scratch!, maxBudgetUsd: a.external.maxBudgetUsd, onEvent } });
+          }
+        } finally {
+          if (scratch) rmSync(scratch, { recursive: true, force: true });
+        }
       } catch (e) {
         const partial = e instanceof ProviderError ? e.partial : "";
         this.store.addUsage({ ...usage, status: a.controller.signal.aborted ? "cancelled" : "failed", inputTokens: null, outputTokens: null, estimatedOutput: estimateTokens(partial), promptEvalMs: null, evalMs: null, loadMs: null, totalMs: null, ttftMs: null });
         this.emit("usage.updated", a.runId, { totalTokens: this.store.totals(a.runId).totalTokens }, { taskId, agentId: agent.id });
+        if (!route.provider.execute) report(a.controller.signal.aborted ? "execution.cancelled" : "execution.failed", e instanceof Error ? e.message : String(e));
         if (a.controller.signal.aborted) throw e;
         // Cancelled for heat: the wait, or the stop, happens at the top of the loop. It is not a bad answer.
         if (hot.signal.aborted) {
-          await this.deps.provider.unload?.(usage.model).catch((error: unknown) => this.emit("thermal.warning", a.runId, { detail: `The model could not be unloaded: ${error instanceof Error ? error.message : String(error)}` }, { agentId: "mate-orchestrator" }));
+          await route.provider.unload?.(usage.model).catch((error: unknown) => this.emit("thermal.warning", a.runId, { detail: `The model could not be unloaded: ${error instanceof Error ? error.message : String(error)}` }, { agentId: "mate-orchestrator" }));
           continue;
         }
         if (timeout.aborted) throw new Stop("failed", "timeout", `${agent.displayName} did not answer in time.`);
         if (!(e instanceof ProviderError)) throw e;
         if (e.code === "context_overflow") throw new ContextOverflowError(e.message);
+        if (e.code === "rate_limited") throw new Stop("blocked", "rate_limited", e.message);
         if (e.code !== "incomplete") throw new Stop("blocked", e.code === "cloud_model" ? "cloud_model" : "model_unavailable", e.message);
         complaint = this.invalidAnswer(a, agent, e.message);
         continue;
@@ -770,6 +879,10 @@ export class Engine {
         stopWatching?.();
       }
       this.store.addUsage({ ...usage, status: "ok", ...reply.metrics, estimatedOutput: estimateTokens(reply.content) });
+      if (!route.provider.execute) {
+        report("execution.usage");
+        report("execution.completed");
+      }
       this.emit("usage.updated", a.runId, { totalTokens: this.store.totals(a.runId).totalTokens, inputTokens: reply.metrics.inputTokens, outputTokens: reply.metrics.outputTokens }, { taskId, agentId: agent.id });
       const parsed: Parsed<T> = reply.doneReason === "length" ? { ok: false, error: "the answer was cut off; answer with shorter content" } : await parse(reply.content);
       this.emit("agent.completed", a.runId, { valid: parsed.ok, error: parsed.ok ? null : short(parsed.error, 200) }, { taskId, agentId: agent.id });
@@ -1268,6 +1381,10 @@ export class Engine {
       `Files to produce: ${task.expectedFiles.join(", ") || "as needed"}`,
     ];
     if (a.contract.requirements.some((r) => r.category === "cli")) required.push("The command line program takes its values from command line arguments (never input()), and the README shows an example command with concrete values.");
+    if (this.route(a, developer).provider.execute) {
+      const written = await this.work(a, developer, task.id, { system: developer.systemPrompt, required }, task.expectedFiles);
+      return { status: "action_required", summary: `Wrote ${[...written.keys()].join(", ")}`, actions: [...written].map(([path, content]) => ({ tool: "write_file", arguments: { path, content } })) };
+    }
     try {
       return await this.ask<DeveloperReply>(a, developer, task.id, { system: developer.systemPrompt, required, files }, developerFormat, (text) => {
         const parsed = parseJson<DeveloperReply>(text, developerSchema);
@@ -1303,7 +1420,44 @@ export class Engine {
     return { status: "action_required", summary: `Wrote ${task.expectedFiles.join(", ")}`, actions };
   }
 
-  private askFile(a: Active, developer: AgentProfile, taskId: string, path: string, parts: ContextParts, warmth: number): Promise<string> {
+  /**
+   * An agent runtime edits files itself, in a copy of the project. Only the files assigned to it are taken back, and
+   * they reach the project through the same tools, permissions and checks as any other change.
+   */
+  private async work(a: Active, agent: AgentProfile, taskId: string, parts: ContextParts, assigned: string[]): Promise<Map<string, string>> {
+    const stage = mkdtempSync(join(tmpdir(), "mate-stage-"));
+    try {
+      const existing = this.safeFiles(a).filter((f) => !isProtected(f));
+      if (existing.length && (await this.authorize(a, agent, "filesystem.read", taskId, `read ${existing.length} files`, "Let the agent runtime work on the project"))) {
+        for (const file of existing) writeFileIn(stage, file, readFileIn(a.root, file));
+      }
+      const hashes = () => new Map(listFiles(stage).map((f) => [f, sha256(readFileIn(stage, f))]));
+      const before = hashes();
+      const allowed = (f: string) => !isProtected(f) && (!assigned.length || assigned.includes(f));
+      const system = `${parts.system}\n\nFile mode. This replaces every rule above about the format of the answer: you work directly on the files of the current folder with your file tools. Create or edit ONLY ${assigned.length ? assigned.join(", ") : "the files the task needs"}. Do not write tests. Finish with a short summary.`;
+      return await this.ask<Map<string, string>>(a, agent, taskId, { system, required: parts.required }, undefined, () => {
+        const after = hashes();
+        const changed = [...after].filter(([f, hash]) => before.get(f) !== hash).map(([f]) => f);
+        for (const file of changed.filter((f) => !allowed(f))) {
+          this.emit("execution.permission_required", a.runId, { providerId: this.route(a, agent).id, detail: "change discarded: the file is not assigned to this agent", target: file }, { taskId, agentId: agent.id });
+        }
+        const absent = this.missingFiles(a, assigned).filter((f) => !changed.includes(f));
+        if (absent.length) return { ok: false, error: `you did not write ${absent.join(", ")}` };
+        const taken = new Map(changed.filter(allowed).map((f) => [f, readFileIn(stage, f)]));
+        for (const file of taken.keys()) this.emit("execution.file_changed", a.runId, { providerId: this.route(a, agent).id, target: file }, { taskId, agentId: agent.id });
+        return { ok: true, value: taken };
+      }, 0, { cwd: stage });
+    } finally {
+      rmSync(stage, { recursive: true, force: true });
+    }
+  }
+
+  private async askFile(a: Active, developer: AgentProfile, taskId: string, path: string, parts: ContextParts, warmth: number): Promise<string> {
+    if (this.route(a, developer).provider.execute) {
+      const written = await this.work(a, developer, taskId, parts, [path]);
+      // An untouched file is a correction that changed nothing: the engine already knows how to treat that.
+      return written.get(path) ?? readFileIn(a.root, path);
+    }
     return this.ask<string>(a, developer, taskId, parts, undefined, (text) => {
       // A README has code blocks of its own: an answer that is already Markdown is taken whole.
       const found = /\.md$/i.test(path) && text.trimStart().startsWith("#") ? `${text.trim()}\n` : fencedContent(text);
@@ -1958,7 +2112,8 @@ export class Engine {
     const reqs = a.contract.requirements.filter((r) => problem.requirementIds.includes(r.id));
     const info = report.analysis[file];
     const symbol = info?.functions.find((f) => f.name === problem.symbol) ?? null;
-    const byFunction = strategy === 1 && !!symbol && previous !== null;
+    // An agent runtime edits the file itself, so it is never asked for a single function.
+    const byFunction = strategy === 1 && !!symbol && previous !== null && !this.route(a, developer).provider.execute;
     const readme = /\.md$/i.test(file);
     const owned = a.state.architecture?.files.find((f) => f.path === file);
     const system = owned ? WEB_PROMPTS[owned.owner as Owner] : readme ? DEVELOPER_PROMPTS.documentation : byFunction ? DEVELOPER_PROMPTS.function : problem.gate === 2 ? DEVELOPER_PROMPTS.syntax

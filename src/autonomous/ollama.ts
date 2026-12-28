@@ -1,4 +1,5 @@
 // Native Ollama REST client, loopback only. Cloud-backed models are refused: they would send code off the machine.
+import type { AgentExecutionEvent, AgentExecutionRequest } from "./providers/types.ts";
 import type { Schema } from "./schema.ts";
 import type { InferenceParams, OllamaModelInfo } from "./types.ts";
 
@@ -6,7 +7,11 @@ export const DEFAULT_ENDPOINT = "http://127.0.0.1:11434";
 const MAX_RESPONSE_CHARS = 200_000;
 
 export interface ChatMessage { role: "system" | "user" | "assistant"; content: string }
-export interface ChatRequest { model: string; messages: ChatMessage[]; format?: Schema; params: InferenceParams; signal: AbortSignal }
+export interface ChatRequest {
+  model: string; messages: ChatMessage[]; format?: Schema; params: InferenceParams; signal: AbortSignal;
+  /** Only agent runtimes use it: who is asking, where, and where to report. */
+  execution?: { runId: string; taskId: string | null; agentId: string; cwd: string; maxBudgetUsd?: number; onEvent?: (e: AgentExecutionEvent) => void };
+}
 /** null = not reported by the provider. */
 export interface ProviderMetrics {
   inputTokens: number | null;
@@ -16,10 +21,18 @@ export interface ProviderMetrics {
   loadMs: number | null;
   totalMs: number | null;
   ttftMs: number | null;
+  cacheReadTokens?: number | null;
+  cacheCreationTokens?: number | null;
+  reportedCostUsd?: number | null;
+  turns?: number | null;
+  sessionId?: string | null;
+  toolCalls?: number;
 }
 export interface ChatResult { content: string; doneReason: string; metrics: ProviderMetrics }
 
 export interface InferenceProvider {
+  /** Set by agent runtimes: they can also edit files themselves, inside a folder MateIDE prepares. */
+  execute?(request: AgentExecutionRequest, signal: AbortSignal): AsyncIterable<AgentExecutionEvent>;
   version(signal?: AbortSignal): Promise<string>;
   listModels(signal?: AbortSignal): Promise<OllamaModelInfo[]>;
   /** Throws if the model is missing or runs in the cloud. */
@@ -29,7 +42,7 @@ export interface InferenceProvider {
 }
 
 export class ProviderError extends Error {
-  code: "unavailable" | "model" | "cloud_model" | "context_overflow" | "incomplete" | "request";
+  code: "unavailable" | "model" | "cloud_model" | "context_overflow" | "incomplete" | "request" | "rate_limited";
   /** Partial output, when the stream broke midway. */
   partial: string;
   constructor(code: ProviderError["code"], message: string, partial = "") {

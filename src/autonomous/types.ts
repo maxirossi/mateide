@@ -87,7 +87,8 @@ export type EventType =
   | "task.created" | "task.assigned" | "task.completed" | "task.failed" | "task.retrying"
   | "tool.requested" | "tool.started" | "tool.completed" | "tool.failed"
   | "permission.requested" | "permission.granted" | "permission.denied"
-  | "qa.passed" | "qa.failed" | "diagnosis.routed" | "progress.fingerprint" | "contract.shared" | "phase.passed" | "phase.failed" | "environment.checked" | "thermal.sample" | "thermal.warning" | "thermal.throttled" | "thermal.paused" | "thermal.resumed" | "thermal.critical" | "failure.classified" | "validator.verdict" | "expectation.rejected" | "test.regenerated" | "usage.updated";
+  | "qa.passed" | "qa.failed" | "diagnosis.routed" | "progress.fingerprint" | "contract.shared" | "phase.passed" | "phase.failed" | "environment.checked" | "thermal.sample" | "thermal.warning" | "thermal.throttled" | "thermal.paused" | "thermal.resumed" | "thermal.critical" | "failure.classified" | "validator.verdict" | "expectation.rejected" | "test.regenerated" | "usage.updated"
+  | "execution.started" | "execution.message" | "execution.tool_requested" | "execution.tool_completed" | "execution.file_changed" | "execution.permission_required" | "execution.usage" | "execution.completed" | "execution.failed" | "execution.cancelled" | "execution.rate_limited";
 
 export interface RunEvent {
   eventId: string;
@@ -131,6 +132,12 @@ export interface LiveState {
 }
 
 export interface UsageTotals {
+  cacheReadTokens?: number;
+  cacheCreationTokens?: number;
+  /** Sum of what the provider reported; null when it reported nothing. Not an invoice. */
+  reportedCostUsd?: number | null;
+  turns?: number;
+  toolCalls?: number;
   requests: number;
   inputTokens: number;
   outputTokens: number;
@@ -164,6 +171,8 @@ export interface RunInfo {
   workspacePath: string;
   prompt: string;
   model: string;
+  /** Absent in runs recorded before providers could be chosen: they used Ollama. */
+  provider?: ProviderId;
   status: RunStatus;
   reason: string | null;
   createdAt: string;
@@ -187,5 +196,13 @@ export interface AiStatus {
   sandbox: { ok: true; detail: string } | { ok: false; error: string };
 }
 
-export interface StartRunRequest { prompt: string; workspace: string; model: string; numCtx?: number }
+export type ProviderId = "ollama" | "claude-code";
+export interface StartRunRequest {
+  prompt: string; workspace: string; model: string; numCtx?: number;
+  /** Fixed for the whole run. Absent = Ollama. */
+  provider?: ProviderId;
+  overrides?: Record<string, { provider: ProviderId; model: string }>;
+  /** Limits for an external provider. */
+  maxTurns?: number; tokenBudget?: number; maxBudgetUsd?: number;
+}
 export type AiResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };

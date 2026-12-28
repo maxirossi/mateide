@@ -8,6 +8,7 @@ import { agentMarkdown, catalogAgent, selectAgents } from "../project/catalog.ts
 import { createProject, previewProject, type NewProjectRequest } from "../project/initializer.ts";
 import { ProjectRegistry, type ProjectRecord } from "../project/registry.ts";
 import { fromApp } from "./autonomous";
+import { sanitizeAIConfig } from "../autonomous/providers/config.ts";
 
 export interface ProjectHost {
   enableAutonomous(): void;
@@ -28,6 +29,7 @@ function request(raw: unknown): NewProjectRequest {
     branch: s(r.branch, 100),
     agents: Array.isArray(r.agents) ? r.agents.filter((a): a is string => typeof a === "string").slice(0, 30) : [],
     model: s(r.model, 120) || null,
+    ...(r.ai !== undefined && { ai: sanitizeAIConfig(r.ai) }),
     numCtx: [4096, 8192, 16384].includes(Number(r.numCtx)) ? Number(r.numCtx) : 4096,
     profile: r.profile === "extended" ? "extended" : "standard",
     instructions: r.instructions !== false,

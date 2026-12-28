@@ -4,10 +4,12 @@ import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from "el
 import { join } from "node:path";
 import { Engine } from "../autonomous/engine.ts";
 import { OllamaProvider } from "../autonomous/ollama.ts";
+import { ClaudeCodeProvider } from "../autonomous/providers/claude-cli.ts";
 import { systemThermal } from "../autonomous/thermal.ts";
 import { LinuxSandbox } from "../autonomous/sandbox.ts";
 import { Store } from "../autonomous/store.ts";
 import { projectRegistry } from "./projects";
+import { consent } from "./providers";
 import { PERMISSION_CHOICES, type AiStatus, type PermissionChoice, type StartRunRequest } from "../autonomous/types.ts";
 
 export interface AutonomousHost {
@@ -25,6 +27,8 @@ function getEngine(): Engine {
   engine = new Engine({
     store: new Store(join(data, "ai.sqlite")),
     provider: provider(),
+    providers: { "claude-code": new ClaudeCodeProvider() },
+    authorized: (id, root) => consent().has(id, root),
     sandbox,
     thermal: systemThermal(),
     dataDir: data,
@@ -79,7 +83,9 @@ export function registerAutonomous(host: AutonomousHost): void {
 
   handle("ai:start", (_e, raw) => {
     const req = (raw ?? {}) as Partial<StartRunRequest>;
-    return getEngine().start({ prompt: text(req.prompt, 4000), workspace: text(req.workspace, 4096), model: text(req.model, 120), numCtx: typeof req.numCtx === "number" ? req.numCtx : undefined });
+    const number = (v: unknown) => (typeof v === "number" ? v : undefined);
+    // The engine validates each of these; the screen is not trusted.
+    return getEngine().start({ prompt: text(req.prompt, 4000), workspace: text(req.workspace, 4096), model: text(req.model, 120), numCtx: number(req.numCtx), provider: req.provider, overrides: req.overrides, maxTurns: number(req.maxTurns), tokenBudget: number(req.tokenBudget), maxBudgetUsd: number(req.maxBudgetUsd) });
   });
   handle("ai:pause", (_e, id) => getEngine().pause(text(id, 40)));
   handle("ai:resume", (_e, id) => getEngine().resume(text(id, 40)));

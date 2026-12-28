@@ -2,6 +2,7 @@
 // a .mateide/project.json alone proves nothing.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { AIConfig } from "../autonomous/providers/config.ts";
 
 export interface ProjectRecord {
   id: string;
@@ -10,6 +11,8 @@ export interface ProjectRecord {
   /** Active agent ids. */
   agents: string[];
   model: string | null;
+  /** Absent in projects created before providers could be chosen; null when created without AI. */
+  ai?: AIConfig | null;
   numCtx: number;
   profile: "standard" | "extended";
   /** Baseline: every file MateIDE generated, with its hash. */

@@ -2,7 +2,11 @@
 // Every state shown here comes from the engine; the screen never guesses progress.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AGENTS } from "../autonomous/agents.ts";
-import type { AiStatus, PermissionChoice, PermissionRecord, PermissionRequest, RunDetail, RunEvent, RunInfo } from "../autonomous/types.ts";
+import type { AiStatus, PermissionChoice, PermissionRecord, PermissionRequest, ProviderId, RunDetail, RunEvent, RunInfo } from "../autonomous/types.ts";
+import { EXTERNAL_PROVIDERS, PROVIDER_NAMES } from "../autonomous/providers/config.ts";
+import type { ProjectAI } from "../main/providers.ts";
+import { AISettings } from "./AISettings";
+import { STATE, useProviders } from "./ProviderCards";
 import { t } from "../i18n/index.ts";
 import { useLang } from "../i18n/useLang.ts";
 import { AppSelect } from "./AppSelect";
@@ -58,6 +62,14 @@ function describe(e: RunEvent): string {
     case "thermal.throttled": return t("Carga reducida a {threads} hilos por temperatura", { threads: v("threads") });
     case "thermal.paused": return t("Pausado por temperatura: {temperature} °C", { temperature: v("temperature") });
     case "thermal.resumed": return t("Reanudado: {temperature} °C", { temperature: v("temperature") });
+    case "execution.message": return v("detail");
+    case "execution.tool_requested": return t("Pide usar {tool} {target}", { tool: v("tool"), target: v("target") });
+    case "execution.tool_completed": return t("{tool} terminó: {detail}", { tool: v("tool"), detail: v("detail") });
+    case "execution.file_changed": return t("Archivo cambiado: {file}", { file: v("target") });
+    case "execution.permission_required": return t("Fuera de su alcance: {tool} {target}", { tool: v("tool"), target: v("target") });
+    case "execution.failed": return t("Falló la ejecución: {detail}", { detail: v("detail") });
+    case "execution.rate_limited": return t("Límite de uso alcanzado: {detail}", { detail: v("detail") });
+    case "execution.cancelled": return t("Ejecución del agente cancelada");
     case "thermal.critical": return t("Detenido por temperatura crítica: {temperature} °C", { temperature: v("temperature") });
     default: return e.type;
   }
@@ -101,6 +113,15 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
   const [workspace, setWorkspace] = useState("");
   const [model, setModel] = useState("");
   const [numCtx, setNumCtx] = useState("4096");
+  const [provider, setProvider] = useState<ProviderId>("ollama");
+  const [claudeModel, setClaudeModel] = useState("default");
+  const [maxTurns, setMaxTurns] = useState("20");
+  const [tokenBudget, setTokenBudget] = useState("600000");
+  const [maxUsd, setMaxUsd] = useState("");
+  const [project, setProject] = useState<ProjectAI | null>(null);
+  const [settings, setSettings] = useState(false);
+  const [saved, setSaved] = useState(0);
+  const providers = useProviders();
   const [runId, setRunId] = useState<string | null>(null);
   const [detail, setDetail] = useState<RunDetail | null>(null);
   const [runs, setRuns] = useState<RunInfo[]>([]);
@@ -144,6 +165,21 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
     });
   }, [projectRoot]);
 
+  // The chosen folder's own settings are the starting point; the authorization is read from MateIDE, not from the folder.
+  const loadProject = useCallback(async () => {
+    if (!workspace) return setProject(null);
+    setProject(await window.mate.providersProject(workspace));
+  }, [workspace]);
+  useEffect(() => {
+    void window.mate.providersProject(workspace).then((p) => {
+      setProject(p);
+      if (!p.config) return;
+      setProvider(p.config.defaultProvider);
+      if (p.config.defaultProvider === "claude-code") setClaudeModel(p.config.defaultModel);
+      else setModel(p.config.defaultModel);
+    });
+  }, [workspace, saved]);
+
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const off = window.mate.onAiEvent((e) => {
@@ -162,11 +198,19 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
   const run = detail?.run ?? null;
   const active = !!run && !FINAL.includes(run.status);
   const models = status?.ollama.ok ? status.ollama.models.filter((m) => !m.remote) : [];
-  const ready = !!status?.ollama.ok && status.sandbox.ok && !!model && !!workspace && !!prompt.trim() && !active;
+  const claude = providers.cards?.find((c) => c.id === "claude-code");
+  const overrides = project?.config?.agents ?? {};
+  const used = [provider, ...Object.values(overrides).map((o) => o.provider)];
+  const authorized = used.every((p) => !EXTERNAL_PROVIDERS.includes(p) || !!project?.authorized.includes(p));
+  const providerReady = used.every((p) => (p === "ollama" ? !!status?.ollama.ok : claude?.state === "AVAILABLE"));
+  const chosenModel = provider === "ollama" ? model : claudeModel;
+  const ready = providerReady && authorized && !!status?.sandbox.ok && !!chosenModel && !!workspace && !!prompt.trim() && !active;
 
   const start = async () => {
     setError(null);
-    const res = await window.mate.aiStart({ prompt, workspace, model, numCtx: Number(numCtx) });
+    const res = await window.mate.aiStart(provider === "ollama"
+      ? { prompt, workspace, provider, model, numCtx: Number(numCtx), overrides }
+      : { prompt, workspace, provider, model: claudeModel, overrides, maxTurns: Number(maxTurns), tokenBudget: Number(tokenBudget), ...(Number(maxUsd) > 0 && { maxBudgetUsd: Number(maxUsd) }) });
     if (!res.ok) return setError(res.error);
     setRunId(res.runId);
     setDetail(null);
@@ -204,15 +248,24 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
         <div className="auto-row">
           <button onClick={newProject}>{t("Nuevo proyecto")}</button>
           <button onClick={() => void showPermissions()}>{t("Permisos")}</button>
-          <button onClick={() => void check()}>{t("Volver a detectar")}</button>
+          <button disabled={!workspace} onClick={() => setSettings(true)}>{t("IA del proyecto")}</button>
+          <button onClick={() => { void check(); providers.refresh(); }}>{t("Volver a detectar")}</button>
         </div>
       </div>
 
       <div className="card pad">
-        <div className="auto-row">
-          <span className={status?.ollama.ok ? "auto-ok" : "auto-bad"}>●</span>
-          <span>{!status ? t("Detectando…") : status.ollama.ok ? t("Ollama {v} disponible (solo local)", { v: status.ollama.version }) : status.ollama.error}</span>
-        </div>
+        {used.includes("ollama") && (
+          <div className="auto-row">
+            <span className={status?.ollama.ok ? "auto-ok" : "auto-bad"}>●</span>
+            <span>{!status ? t("Detectando…") : status.ollama.ok ? t("Ollama {v} disponible (solo local)", { v: status.ollama.version }) : status.ollama.error}</span>
+          </div>
+        )}
+        {used.includes("claude-code") && (
+          <div className="auto-row">
+            <span className={claude?.state === "AVAILABLE" ? "auto-ok" : "auto-bad"}>●</span>
+            <span>{!claude ? t("Detectando…") : `Claude Code ${claude.version ?? ""} · ${STATE[claude.state]()}`}</span>
+          </div>
+        )}
         {status && (
           <div className="auto-row">
             <span className={status.sandbox.ok ? "auto-ok" : "auto-bad"}>●</span>
@@ -228,14 +281,39 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
           <span className="mono auto-wrap">{workspace}</span>
         </div>
         <div className="auto-row">
-          <AppSelect value={model} onChange={setModel} aria-label={t("Modelo")}>
-            {models.map((m) => <option key={m.name} value={m.name}>{m.name}{m.parameterSize ? ` · ${m.parameterSize}` : ""}</option>)}
+          <AppSelect value={provider} onChange={(v) => setProvider(v as ProviderId)} aria-label={t("Proveedor de IA")}>
+            <option value="ollama">{PROVIDER_NAMES.ollama}</option>
+            <option value="claude-code">{PROVIDER_NAMES["claude-code"]}</option>
           </AppSelect>
-          <AppSelect size="compact" value={numCtx} onChange={setNumCtx} aria-label={t("Contexto")}>
-            {["4096", "8192", "16384"].map((n) => <option key={n} value={n}>{t("Contexto {n}", { n })}</option>)}
-          </AppSelect>
+          {provider === "ollama" ? (
+            <>
+              <AppSelect value={model} onChange={setModel} aria-label={t("Modelo")}>
+                {models.map((m) => <option key={m.name} value={m.name}>{m.name}{m.parameterSize ? ` · ${m.parameterSize}` : ""}</option>)}
+              </AppSelect>
+              <AppSelect size="compact" value={numCtx} onChange={setNumCtx} aria-label={t("Contexto")}>
+                {["4096", "8192", "16384"].map((n) => <option key={n} value={n}>{t("Contexto {n}", { n })}</option>)}
+              </AppSelect>
+              <span className="muted small">{t("Ejecución local")}</span>
+            </>
+          ) : (
+            <>
+              <AppSelect value={claudeModel} onChange={setClaudeModel} aria-label={t("Modelo")}>
+                {(claude?.models ?? []).map((m) => <option key={m.id} value={m.id}>{m.id === "default" ? t("El predeterminado de la CLI") : m.label}</option>)}
+              </AppSelect>
+              <label className="small">{t("Turnos máximos")} <input type="number" min={2} max={60} value={maxTurns} onChange={(e) => setMaxTurns(e.target.value)} /></label>
+              <label className="small">{t("Presupuesto de tokens")} <input type="number" min={10000} step={10000} value={tokenBudget} onChange={(e) => setTokenBudget(e.target.value)} /></label>
+              <label className="small">{t("Tope en USD por llamada")} <input type="number" min={0} step={0.5} value={maxUsd} placeholder="—" onChange={(e) => setMaxUsd(e.target.value)} /></label>
+            </>
+          )}
           <button className="auto-start" disabled={!ready} onClick={() => void start()}>{t("Iniciar")}</button>
         </div>
+        {provider === "claude-code" && <p className="muted small">{t("Perfil de permisos: solo Developer y especialistas editan los archivos asignados; el resto responde sin herramientas. Sesión nueva en cada llamada.")}</p>}
+        {workspace && !authorized && (
+          <p className="small">
+            {t("Esta carpeta no está autorizada para enviarse a un servicio externo.")}{" "}
+            <button onClick={() => void window.mate.providersAuthorize(workspace, "claude-code").then(loadProject)}>{t("Autorizar")}</button>
+          </p>
+        )}
         {error && <p className="error">{error}</p>}
       </div>
 
@@ -260,7 +338,7 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
         <>
           <div className="card pad">
             <div className="usage-head">
-              <div><b className="mono">{run.status}</b> <span className="muted small auto-wrap">{run.workspacePath}</span></div>
+              <div><b className="mono">{run.status}</b> <span className="badge">{PROVIDER_NAMES[run.provider ?? "ollama"]} · {run.model}</span> <span className="muted small auto-wrap">{run.workspacePath}</span></div>
               <div className="auto-row">
                 {active && run.status !== "paused" && <button onClick={() => void window.mate.aiPause(run.id)}>{t("Pausar")}</button>}
                 {(run.status === "paused" || run.status === "interrupted") && <button onClick={() => void resume()}>{t("Reanudar")}</button>}
@@ -282,6 +360,10 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
                     [t("Agente actual"), active ? agentName(events.filter((e) => e.type === "agent.started").at(-1)?.agentId ?? null) : "—"],
                     [t("Tarea actual"), detail.live.task ? `${detail.live.task} · ${t("iteración {n}", { n: detail.live.iteration })}` : "—"],
                     [t("Estrategia"), detail.live.strategy ?? "—"],
+                    [t("Herramientas ejecutadas"), String(events.filter((e) => ["tool.completed", "tool.failed", "execution.tool_completed"].includes(e.type)).length)],
+                    [t("Pasos entre agentes"), events.filter((e) => e.type === "agent.started").map((e) => agentName(e.agentId).replace("Mate ", "")).filter((name, i, all) => name !== all[i - 1]).slice(-8).join(" → ") || "—"],
+                    [t("Costo informado por el proveedor"), detail.usage.total.reportedCostUsd == null ? t("no disponible") : t("{usd} USD (equivalente; no es necesariamente lo facturado)", { usd: detail.usage.total.reportedCostUsd.toFixed(3) })],
+                    [t("Tokens leídos de caché"), detail.usage.total.cacheReadTokens ? String(detail.usage.total.cacheReadTokens) : "—"],
                     [t("Requisitos cumplidos"), `${detail.live.requirementsPassed}/${detail.live.requirementsTotal}`],
                     [t("Tests"), t("{a} pasan · {b} fallan", { a: detail.live.testsPassed, b: detail.live.testsFailed })],
                     [t("Correcciones"), String(detail.live.corrections)],
@@ -305,7 +387,7 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
                   <b>{a.displayName}</b>
                   <div className="mono small">{s.state}</div>
                   <div className="muted small">{s.task}</div>
-                  <div className="muted small">{a.role === "orchestrator" ? t("sin modelo (código)") : run.model}</div>
+                  <div className="muted small">{a.role === "orchestrator" ? t("sin modelo (código)") : String(events.filter((e) => e.agentId === a.id && e.type === "agent.started").at(-1)?.data.model ?? run.model)}</div>
                   <div className="small">{used ? `${used.totalTokens} tokens · ${duration(used.totalMs)}` : "—"}</div>
                 </div>
               );
@@ -341,7 +423,7 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
           <div className="card pad">
             <b>{t("Actividad")}</b>
             <ul className="auto-timeline">
-              {events.filter((e) => e.type !== "usage.updated").map((e) => (
+              {events.filter((e) => !["usage.updated", "execution.started", "execution.usage", "execution.completed"].includes(e.type)).map((e) => (
                 <li key={e.eventId}>
                   <span className="mono muted">{new Date(e.timestamp).toLocaleTimeString()}</span> <b>{agentName(e.agentId)}</b> <span className="auto-wrap">{describe(e)}</span>
                 </li>
@@ -362,6 +444,7 @@ export function AutonomousView({ projectRoot }: { projectRoot: string | null }) 
         </div>
       )}
 
+      {settings && <AISettings workspace={workspace} onClose={() => setSettings(false)} onSaved={() => setSaved((n) => n + 1)} />}
       {detail?.pending && <PermissionDialog request={detail.pending} onDecide={(c) => void window.mate.aiDecide(detail.pending!.id, c).then(() => refresh(runId))} />}
     </div>
   );

@@ -1,5 +1,7 @@
 import type { NewProjectRequest, Preview } from "./project/initializer.ts";
-import type { AiResult, AiStatus, PermissionChoice, PermissionRecord, RunDetail, RunEvent, RunInfo, StartRunRequest } from "./autonomous/types.ts";
+import type { AiResult, AiStatus, PermissionChoice, PermissionRecord, RunDetail, RunEvent, RunInfo, ProviderId, StartRunRequest } from "./autonomous/types.ts";
+import type { AIConfig } from "./autonomous/providers/config.ts";
+import type { ProjectAI, ProviderCard } from "./main/providers.ts";
 // Types shared by the main process, the preload and the renderer.
 
 /** A repo opened in the window. `ref` is a full branch refname when viewing a branch without checkout, null for the working tree. */
@@ -548,6 +550,11 @@ export interface MateApi {
   projectSetAgents(root: string, ids: string[]): Promise<boolean>;
   projectCopyAgent(root: string, id: string, target: "mateide" | "claude"): Promise<{ ok: true; path: string } | { ok: false; error: string }>;
   /** Autonomous Mode (experimental). Every other ai* call is refused while it is disabled. */
+  providersStatus(): Promise<ProviderCard[]>;
+  providersProject(path: string): Promise<ProjectAI>;
+  providersSave(path: string, config: AIConfig): Promise<boolean>;
+  providersAuthorize(path: string, provider: ProviderId): Promise<boolean>;
+  providersRevoke(path: string, provider: ProviderId): Promise<boolean>;
   aiEnabled(): Promise<boolean>;
   aiStatus(): Promise<AiStatus>;
   aiPickWorkspace(): Promise<string | null>;

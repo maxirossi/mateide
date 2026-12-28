@@ -1290,3 +1290,10 @@ nav { overflow-x: hidden; }
 .wiz-block { display: block; }
 .wiz-files { margin: 0; padding: 8px 10px; max-height: 40vh; overflow: auto; border: 1px solid var(--line); border-radius: 3px; white-space: pre-wrap; }
 .mate-agents { margin-top: 24px; }
+
+/* AI provider cards */
+.provider-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.provider-cards .card { margin: 0; overflow: visible; display: flex; flex-direction: column; gap: 6px; }
+.provider-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.provider-pick { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; text-align: left; }
+.provider-card td { padding: 1px 8px 1px 0; }

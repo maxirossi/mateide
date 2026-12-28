@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { sanitizeAIConfig, type AIConfig } from "../autonomous/providers/config.ts";
 import { sha256 } from "../autonomous/workspace.ts";
 import { agentMarkdown, catalogAgent, selectAgents } from "./catalog.ts";
 import type { ProjectRecord } from "./registry.ts";
@@ -19,6 +20,8 @@ export interface NewProjectRequest {
   branch: string;
   agents: string[];
   model: string | null;
+  /** null or absent = create the project without AI. */
+  ai?: AIConfig | null;
   numCtx: number;
   profile: "standard" | "extended";
   instructions: boolean;
@@ -55,7 +58,7 @@ function render(req: NewProjectRequest, id: string): Map<string, string> {
     out.set("AGENTS.md", ["# Project instructions", "", `${req.name}: ${description}`, "", `Template: ${t.name}.`, ...conventions, ""].join("\n"));
   }
   const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
-  out.set(".mateide/project.json", json({ version: 1, id, name: req.name, template: t.id, agents: selectAgents(req.agents) }));
+  out.set(".mateide/project.json", json({ version: 1, id, name: req.name, template: t.id, agents: selectAgents(req.agents), ...(req.ai !== undefined && { ai: sanitizeAIConfig(req.ai) }) }));
   out.set(".mateide/workflow.json", json({ version: 1, steps: ["plan", "develop", "test", "review"], profile: req.profile }));
   return out;
 }
@@ -152,6 +155,7 @@ export function createProject(req: NewProjectRequest, forbidden: string[] = [], 
     template: req.template,
     agents: preview.agents,
     model: req.model,
+    ...(req.ai !== undefined && { ai: sanitizeAIConfig(req.ai) }),
     numCtx: req.numCtx,
     profile: req.profile === "extended" ? "extended" : "standard",
     manifest: Object.fromEntries([...files].map(([path, content]) => [path, sha256(content)])),

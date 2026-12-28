@@ -37,6 +37,7 @@ import { nextZoom, savedZoom, zoomAction } from "./zoom";
 import { checkForUpdates, startUpdates } from "./updater";
 import { registerAutonomous, shutdownAutonomous } from "./autonomous";
 import { registerProjects } from "./projects";
+import { registerProviders } from "./providers";
 import { createTerminal, foreground, killAll, killOwned, killTerminal, npmScripts, resizeTerminal, writeTerminal } from "./terminal";
 
 // MATEIDE_USER_DATA points the app at a separate data folder (tests, screenshots) so real notes and settings are never touched.
@@ -225,6 +226,7 @@ app.whenReady().then(async () => {
   ipcMain.on("app:boot", (e) => (e.returnValue = { lang: toLang(readSettings().lang), version: app.getVersion() }));
   ipcMain.handle("lang:set", (_e, value) => changeLang(toLang(value)));
   registerAutonomous({ enabled: autonomousEnabled, openFolder: (dir) => openFolder(dir) });
+  registerProviders();
   registerProjects({ enableAutonomous: () => writeSettings({ ai: { autonomousMode: { enabled: true } } }) });
   installMenu();
   if (process.platform === "darwin") app.dock?.setIcon(ICON);

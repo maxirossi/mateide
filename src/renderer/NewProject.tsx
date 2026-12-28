@@ -7,6 +7,8 @@ import { t } from "../i18n/index.ts";
 import { useLang } from "../i18n/useLang.ts";
 import { AppSelect } from "./AppSelect";
 import { Dialog } from "./Dialog";
+import { firstModel, ProviderCards, useProviders, type ProviderChoice } from "./ProviderCards";
+import { defaultAIConfig, PROVIDER_NAMES } from "../autonomous/providers/config.ts";
 
 export const OPEN_NEW_PROJECT_EVENT = "mate:new-project";
 export const newProject = () => window.dispatchEvent(new Event(OPEN_NEW_PROJECT_EVENT));
@@ -25,7 +27,9 @@ export function NewProjectWizard({ onClose, onCreated }: { onClose: () => void; 
   const [open, setOpen] = useState(true);
   const [autonomous, setAutonomous] = useState(true);
   const [preset, setPreset] = useState<PresetId>("minimal");
-  const [models, setModels] = useState<string[] | null>(null);
+  const { cards, busy: probing, refresh } = useProviders();
+  const [choice, setChoice] = useState<ProviderChoice>({ provider: null, model: "" });
+  const [touched, setTouched] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -34,12 +38,15 @@ export function NewProjectWizard({ onClose, onCreated }: { onClose: () => void; 
     setError(null);
   };
 
+  // Ollama stays the starting choice when it is ready: an external service is never preselected.
   useEffect(() => {
-    void window.mate.projectModels().then((m) => {
-      setModels(m);
-      set({ model: m.includes("llama3:latest") ? "llama3:latest" : (m[0] ?? null) });
-    });
-  }, []);
+    const local = cards?.find((c) => c.id === "ollama" && c.state === "AVAILABLE");
+    if (!touched && local) setChoice({ provider: "ollama", model: firstModel(local) });
+  }, [cards, touched]);
+
+  useEffect(() => {
+    set({ ai: choice.provider && choice.model ? defaultAIConfig(choice.provider, choice.model, preset === "custom" ? "minimal" : preset) : null, model: choice.provider === "ollama" ? choice.model : null });
+  }, [choice, preset]);
 
   useEffect(() => {
     let alive = true;
@@ -57,6 +64,7 @@ export function NewProjectWizard({ onClose, onCreated }: { onClose: () => void; 
   const create = async () => {
     setBusy(true);
     const res = await window.mate.projectCreate(req, autonomous);
+    if (res.ok && choice.provider === "claude-code") await window.mate.providersAuthorize(res.destination, "claude-code");
     setBusy(false);
     if (!res.ok) return setError(res.error);
     onCreated(res.destination, open);
@@ -119,21 +127,15 @@ export function NewProjectWizard({ onClose, onCreated }: { onClose: () => void; 
 
       {step === 2 && (
         <div className="wiz-form">
-          <label>{t("Proveedor de IA")}<input value="Ollama (local)" readOnly /></label>
-          <label>{t("Modelo")}
-            {models && models.length > 0 ? (
-              <AppSelect value={req.model ?? ""} onChange={(model) => set({ model })} aria-label={t("Modelo")}>
-                {models.map((m) => <option key={m} value={m}>{m}</option>)}
+          <ProviderCards cards={cards} busy={probing} refresh={refresh} allowNone value={choice} onChange={(v) => { setTouched(true); setChoice(v); }} />
+          {choice.provider === "ollama" && (
+            <label>{t("Contexto")}
+              <AppSelect value={String(req.numCtx)} onChange={(v) => set({ numCtx: Number(v) })} aria-label={t("Contexto")}>
+                {["4096", "8192", "16384"].map((n) => <option key={n} value={n}>{t("Contexto {n}", { n })}</option>)}
               </AppSelect>
-            ) : (
-              <span className="muted small">{models ? t("No hay modelos locales disponibles. El proyecto se crea igual.") : t("Detectando…")}</span>
-            )}
-          </label>
-          <label>{t("Contexto")}
-            <AppSelect value={String(req.numCtx)} onChange={(v) => set({ numCtx: Number(v) })} aria-label={t("Contexto")}>
-              {["4096", "8192", "16384"].map((n) => <option key={n} value={n}>{t("Contexto {n}", { n })}</option>)}
-            </AppSelect>
-          </label>
+            </label>
+          )}
+          {choice.provider === "claude-code" && <p className="muted small">{t("Al crear el proyecto, MateIDE va a pedir autorización para enviar esta carpeta a Claude.")}</p>}
           <label>{t("Perfil de ejecución")}
             <AppSelect value={req.profile} onChange={(v) => set({ profile: v as NewProjectRequest["profile"] })} aria-label={t("Perfil de ejecución")}>
               <option value="standard">{t("Estándar (3 intentos por tarea)")}</option>
@@ -162,7 +164,7 @@ export function NewProjectWizard({ onClose, onCreated }: { onClose: () => void; 
                   <b>{a.displayName}</b> <span className="badge">{a.role}</span>
                   <span className="muted small wiz-block">{a.description}</span>
                   <span className="muted small wiz-block mono">{t("Herramientas")}: {a.tools.join(", ")}</span>
-                  <span className="muted small wiz-block mono">{t("Modelo")}: {a.role === "orchestrator" ? t("sin modelo (código)") : (req.model ?? "—")} · {t("Permisos")}: {permissionsFor(a).join(", ") || "—"}</span>
+                  <span className="muted small wiz-block mono">{t("Modelo")}: {a.role === "orchestrator" ? t("sin modelo (código)") : (choice.model || "—")} · {t("Permisos")}: {permissionsFor(a).join(", ") || "—"}</span>
                 </span>
               </label>
             ))}
@@ -180,7 +182,7 @@ export function NewProjectWizard({ onClose, onCreated }: { onClose: () => void; 
               <p><b>{t("Plantilla")}:</b> {template.name}</p>
               <p><b>Git:</b> {req.git ? t("sí, rama {branch}, sin commits", { branch: req.branch }) : t("no")}</p>
               <p><b>{t("Agentes")}:</b> {chosen.join(", ")}</p>
-              <p><b>IA:</b> Ollama · {req.model ?? "—"} · {t("Contexto {n}", { n: req.numCtx })} · {req.profile}</p>
+              <p><b>IA:</b> {choice.provider ? `${PROVIDER_NAMES[choice.provider]} · ${choice.model}` : t("Sin proveedor de IA")} · {req.profile}</p>
               <p><b>{t("Archivos a crear")}:</b></p>
               <pre className="wiz-files mono">{preview?.ok ? preview.files.join("\n") : ""}</pre>
               <p className="muted small">{t("No se instala nada, no se ejecuta código, no se hacen commits y no se concede ningún permiso de ejecución.")}</p>

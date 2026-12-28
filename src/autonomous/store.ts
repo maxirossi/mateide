@@ -5,9 +5,9 @@ import { chmodSync, existsSync, mkdirSync, copyFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { assertRunTransition, assertTaskTransition } from "./machine.ts";
-import { ACTIVE_RUN_STATUSES, type AgentProfile, type EventType, type RunEvent, type RunInfo, type RunStatus, type RunSummary, type TaskStatus, type TaskView, type UsageTotals } from "./types.ts";
+import { ACTIVE_RUN_STATUSES, type AgentProfile, type EventType, type ProviderId, type RunEvent, type RunInfo, type RunStatus, type RunSummary, type TaskStatus, type TaskView, type UsageTotals } from "./types.ts";
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const nowIso = () => new Date().toISOString();
 const ACTIVE = ACTIVE_RUN_STATUSES.map((s) => `'${s}'`).join(",");
 
@@ -54,6 +54,15 @@ const MIGRATIONS: string[] = [
   CREATE TABLE ai_checkpoints (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES ai_runs(id) ON DELETE CASCADE, at TEXT NOT NULL,
     reason TEXT NOT NULL, score_json TEXT NOT NULL, files_json TEXT NOT NULL);
   `,
+  `
+  ALTER TABLE ai_usage ADD COLUMN provider TEXT NOT NULL DEFAULT 'ollama';
+  ALTER TABLE ai_usage ADD COLUMN cache_read_tokens INTEGER;
+  ALTER TABLE ai_usage ADD COLUMN cache_creation_tokens INTEGER;
+  ALTER TABLE ai_usage ADD COLUMN cost_usd REAL;
+  ALTER TABLE ai_usage ADD COLUMN turns INTEGER;
+  ALTER TABLE ai_usage ADD COLUMN session_id TEXT;
+  ALTER TABLE ai_usage ADD COLUMN tool_count INTEGER;
+  `,
 ];
 
 export interface RunRow extends RunInfo { workspaceId: string; paramsJson: string; activeMs: number }
@@ -63,6 +72,7 @@ export interface UsageRecord {
   requestId: string; runId: string; taskId: string | null; agentId: string; model: string; workspaceId: string; status: "ok" | "failed" | "cancelled";
   inputTokens: number | null; outputTokens: number | null; estimatedInput: number; estimatedOutput: number;
   promptEvalMs: number | null; evalMs: number | null; loadMs: number | null; totalMs: number | null; ttftMs: number | null;
+  provider?: string; cacheReadTokens?: number | null; cacheCreationTokens?: number | null; reportedCostUsd?: number | null; turns?: number | null; sessionId?: string | null; toolCalls?: number;
 }
 
 export interface MemoryEntry {
@@ -129,7 +139,7 @@ export class Store {
   }
   private toRun(r: Row): RunRow {
     return {
-      id: String(r.id), workspaceId: String(r.workspace_id), workspacePath: String(r.workspace_path), prompt: String(r.prompt), model: String(r.model), paramsJson: String(r.params_json),
+      id: String(r.id), workspaceId: String(r.workspace_id), workspacePath: String(r.workspace_path), prompt: String(r.prompt), model: String(r.model), paramsJson: String(r.params_json), provider: (JSON.parse(String(r.params_json)) as { provider?: ProviderId }).provider ?? "ollama",
       status: String(r.status) as RunStatus, reason: s(r.reason), createdAt: String(r.created_at), endedAt: s(r.ended_at), activeMs: Number(r.active_ms),
       summary: r.summary_json ? (JSON.parse(String(r.summary_json)) as RunSummary) : null,
     };
@@ -303,21 +313,23 @@ export class Store {
 
   /** One row per model request; recording the same request again changes nothing. */
   addUsage(u: UsageRecord) {
-    this.run("INSERT OR IGNORE INTO ai_usage (request_id, run_id, task_id, agent_id, model, workspace_id, status, at, input_tokens, output_tokens, estimated_input, estimated_output, prompt_eval_ms, eval_ms, load_ms, total_ms, ttft_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-      u.requestId, u.runId, u.taskId, u.agentId, u.model, u.workspaceId, u.status, nowIso(), u.inputTokens, u.outputTokens, u.estimatedInput, u.estimatedOutput, u.promptEvalMs, u.evalMs, u.loadMs, u.totalMs, u.ttftMs);
+    this.run("INSERT OR IGNORE INTO ai_usage (request_id, run_id, task_id, agent_id, model, workspace_id, status, at, input_tokens, output_tokens, estimated_input, estimated_output, prompt_eval_ms, eval_ms, load_ms, total_ms, ttft_ms, provider, cache_read_tokens, cache_creation_tokens, cost_usd, turns, session_id, tool_count) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      u.requestId, u.runId, u.taskId, u.agentId, u.model, u.workspaceId, u.status, nowIso(), u.inputTokens, u.outputTokens, u.estimatedInput, u.estimatedOutput, u.promptEvalMs, u.evalMs, u.loadMs, u.totalMs, u.ttftMs,
+      u.provider ?? "ollama", u.cacheReadTokens ?? null, u.cacheCreationTokens ?? null, u.reportedCostUsd ?? null, u.turns ?? null, u.sessionId ?? null, u.toolCalls ?? null);
   }
   usage(runId: string, groupBy?: "agent_id" | "task_id" | "model" | "workspace_id"): Record<string, UsageTotals> {
     const key = groupBy ?? "run_id";
     const rows = this.all(`SELECT ${key} AS k, COUNT(*) AS requests,
       SUM(COALESCE(input_tokens, estimated_input)) AS input, SUM(COALESCE(output_tokens, estimated_output)) AS output,
       SUM(CASE WHEN input_tokens IS NULL THEN estimated_input ELSE 0 END + CASE WHEN output_tokens IS NULL THEN estimated_output ELSE 0 END) AS estimated,
-      SUM(eval_ms) AS eval_ms, SUM(CASE WHEN eval_ms > 0 THEN output_tokens END) AS timed_output, SUM(total_ms) AS total_ms
+      SUM(eval_ms) AS eval_ms, SUM(CASE WHEN eval_ms > 0 THEN output_tokens END) AS timed_output, SUM(total_ms) AS total_ms,
+      SUM(cache_read_tokens) AS cache_read, SUM(cache_creation_tokens) AS cache_creation, SUM(cost_usd) AS cost, SUM(turns) AS turns, SUM(tool_count) AS tools
       FROM ai_usage WHERE run_id = ? GROUP BY k`, runId);
     return Object.fromEntries(rows.map((r) => {
       const input = Number(r.input);
       const output = Number(r.output);
       const evalMs = Number(r.eval_ms ?? 0);
-      return [String(r.k ?? ""), { requests: Number(r.requests), inputTokens: input, outputTokens: output, totalTokens: input + output, estimatedTokens: Number(r.estimated), evalMs, totalMs: Number(r.total_ms ?? 0), tokensPerSecond: evalMs > 0 && r.timed_output ? Math.round((Number(r.timed_output) / evalMs) * 10000) / 10 : null }];
+      return [String(r.k ?? ""), { requests: Number(r.requests), inputTokens: input, outputTokens: output, totalTokens: input + output, estimatedTokens: Number(r.estimated), cacheReadTokens: Number(r.cache_read ?? 0), cacheCreationTokens: Number(r.cache_creation ?? 0), reportedCostUsd: r.cost === null ? null : Number(r.cost), turns: Number(r.turns ?? 0), toolCalls: Number(r.tools ?? 0), evalMs, totalMs: Number(r.total_ms ?? 0), tokensPerSecond: evalMs > 0 && r.timed_output ? Math.round((Number(r.timed_output) / evalMs) * 10000) / 10 : null }];
     }));
   }
   totals(runId: string): UsageTotals {
