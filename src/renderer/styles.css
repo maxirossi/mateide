@@ -1297,3 +1297,5 @@ nav { overflow-x: hidden; }
 .provider-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .provider-pick { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; text-align: left; }
 .provider-card td { padding: 1px 8px 1px 0; }
+
+.auto-row button:disabled { opacity: .5; cursor: default; }

@@ -91,7 +91,7 @@ export function registerAutonomous(host: AutonomousHost): void {
     const req = (raw ?? {}) as Partial<StartRunRequest>;
     const number = (v: unknown) => (typeof v === "number" ? v : undefined);
     // The engine validates each of these; the screen is not trusted.
-    return getEngine().start({ prompt: text(req.prompt, 4000), workspace: text(req.workspace, 4096), model: text(req.model, 120), numCtx: number(req.numCtx), provider: req.provider, overrides: req.overrides, maxTurns: number(req.maxTurns), tokenBudget: number(req.tokenBudget) });
+    return getEngine().start({ prompt: typeof req.prompt === "string" ? req.prompt : "", workspace: text(req.workspace, 4096), model: text(req.model, 120), numCtx: number(req.numCtx), provider: req.provider, overrides: req.overrides, maxTurns: number(req.maxTurns), tokenBudget: number(req.tokenBudget) });
   });
   handle("ai:pause", (_e, id) => getEngine().pause(text(id, 40)));
   handle("ai:resume", (_e, id) => getEngine().resume(text(id, 40)));

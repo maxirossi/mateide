@@ -38,7 +38,6 @@ import type { ThermalMonitor, ThermalReading } from "./thermal.ts";
 import { assess, classifyFinding, classifyStop, ineffective, inventedTexts, observedValue, ruling, verdictSchema, type Verdict } from "./expectations.ts";
 import { isProtected, listFiles, readFileIn, safePath, sha256, validateWorkspace, workspaceId, writeFileIn } from "./workspace.ts";
 
-const MAX_PROMPT = 12_000;
 const MAX_QA_REGENERATIONS = 2;
 const MAX_REVIEW_ROUNDS = 2;
 
@@ -384,7 +383,7 @@ export class Engine {
   start(req: StartRunRequest): { ok: true; runId: string } | { ok: false; error: string } {
     if (this.active) return { ok: false, error: "Another run is already in progress." };
     const prompt = typeof req.prompt === "string" ? req.prompt.trim() : "";
-    if (!prompt || prompt.length > MAX_PROMPT) return { ok: false, error: `The requirement must have between 1 and ${MAX_PROMPT} characters.` };
+    if (!prompt) return { ok: false, error: "Write the requirement first." };
     if (typeof req.model !== "string" || !/^[\w./:\[\]-]{1,120}$/.test(req.model)) return { ok: false, error: "Select a model." };
     const provider = req.provider ?? "ollama";
     if (!PROVIDER_IDS.includes(provider)) return { ok: false, error: "Unknown AI provider." };

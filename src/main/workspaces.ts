@@ -117,10 +117,16 @@ async function inventory(root: string): Promise<Inventory | null> {
 
 // The observation service asks where the worktrees of a repo are; this module owns that knowledge (git inventory).
 const scopeOf = (inv: Inventory) => ({ repoId: inv.repoId, worktrees: inv.raws.filter((r) => !r.bare && existsSync(r.path)).map((r) => ({ id: r.id, path: r.path, branch: r.branch })) });
-observer.setResolver(async (root) => {
+const inGit = (dir: string): boolean => existsSync(join(dir, ".git")) || (dirname(dir) !== dir && inGit(dirname(dir)));
+
+/** A folder outside git is watched as its only workspace. A repo git could not read gives null, so the last good list is kept. */
+export async function observedScope(root: string) {
   const inv = await inventory(root);
-  return inv ? scopeOf(inv) : null;
-});
+  if (inv) return scopeOf(inv);
+  if (!existsSync(root) || inGit(real(root))) return null;
+  return { repoId: real(root), worktrees: [{ id: "main", path: real(root), branch: null }] };
+}
+observer.setResolver(observedScope);
 
 /** Whatever just read git's worktree list hands it to the observation service too: a worktree created outside the app shows up now, not in 30 s. */
 const share = (root: string, inv: Inventory | null): void => {

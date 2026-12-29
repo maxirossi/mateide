@@ -244,6 +244,7 @@ const en: Record<string, string> = {
   "Pausada por límite del plan": "Paused by plan limit",
   "interrumpido": "interrupted",
   "Facturación de Claude": "Claude billing",
+  "Primero elegí la carpeta abajo, con «Carpeta vacía o proyecto de MateIDE…».": "First choose the folder below, with “Empty folder or MateIDE project…”.",
   "Instalar agentes y skills en el proyecto": "Install agents and skills in the project",
   "Notificaciones de escritorio": "Desktop notifications",
   "Sonido": "Sound",

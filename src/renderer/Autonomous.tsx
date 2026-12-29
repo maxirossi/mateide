@@ -283,7 +283,7 @@ export function AutonomousView({ projectRoot, focus, onOpenFlow, onOpenProject }
         )}
         <label className="auto-field">
           <span className="muted small">{t("Qué querés construir")}</span>
-          <textarea value={prompt} maxLength={12000} rows={5} onChange={(e) => setPrompt(e.target.value)} placeholder={t("Describí el proyecto. Por ahora: Python con la librería estándar.")} />
+          <textarea value={prompt} rows={5} onChange={(e) => setPrompt(e.target.value)} placeholder={t("Describí el proyecto. Por ahora: Python con la librería estándar.")} />
         </label>
         <div className="auto-row">
           <button onClick={() => void window.mate.aiPickWorkspace().then((p) => p && setWorkspace(p))}>{t("Carpeta vacía o proyecto de MateIDE…")}</button>

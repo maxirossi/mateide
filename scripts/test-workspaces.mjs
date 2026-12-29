@@ -82,6 +82,15 @@ await t("a folder that is not a git repo gives an error, not an empty inventory"
   assert.equal(r.ok, false);
 });
 
+await t("Live Tasks watches a folder outside git as its only workspace", async () => {
+  const plain = realpathSync(mkdtempSync(join(tmp, "plain-")));
+  assert.deepEqual(await L.observedScope(plain), { repoId: plain, worktrees: [{ id: "main", path: plain, branch: null }] });
+  assert.equal(await L.observedScope(join(plain, "gone")), null);
+  const broken = repo({ "a.txt": "1" });
+  writeFileSync(join(broken, ".git", "HEAD"), "broken");
+  assert.equal(await L.observedScope(broken), null);
+});
+
 
 
 
