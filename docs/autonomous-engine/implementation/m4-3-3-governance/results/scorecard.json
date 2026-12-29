@@ -1,0 +1,454 @@
+{
+  "scenarios": [
+    [
+      1,
+      true
+    ],
+    [
+      2,
+      true
+    ],
+    [
+      3,
+      true
+    ],
+    [
+      4,
+      true
+    ],
+    [
+      5,
+      true
+    ],
+    [
+      6,
+      true
+    ],
+    [
+      7,
+      true
+    ],
+    [
+      8,
+      true
+    ],
+    [
+      9,
+      true
+    ],
+    [
+      10,
+      true
+    ],
+    [
+      11,
+      true
+    ],
+    [
+      12,
+      true
+    ],
+    [
+      13,
+      true
+    ],
+    [
+      14,
+      true
+    ],
+    [
+      15,
+      true
+    ],
+    [
+      16,
+      true
+    ],
+    [
+      17,
+      true
+    ],
+    [
+      18,
+      true
+    ],
+    [
+      19,
+      true
+    ],
+    [
+      20,
+      true
+    ],
+    [
+      21,
+      true
+    ],
+    [
+      22,
+      true
+    ],
+    [
+      23,
+      true
+    ],
+    [
+      24,
+      true
+    ],
+    [
+      25,
+      true
+    ],
+    [
+      26,
+      true
+    ],
+    [
+      27,
+      true
+    ],
+    [
+      28,
+      true
+    ],
+    [
+      29,
+      true
+    ],
+    [
+      30,
+      true
+    ],
+    [
+      31,
+      true
+    ],
+    [
+      32,
+      true
+    ],
+    [
+      33,
+      true
+    ],
+    [
+      34,
+      true
+    ],
+    [
+      35,
+      true
+    ],
+    [
+      36,
+      true
+    ],
+    [
+      37,
+      true
+    ],
+    [
+      38,
+      true
+    ],
+    [
+      39,
+      true
+    ],
+    [
+      40,
+      true
+    ]
+  ],
+  "engine": {
+    "kind": "ENGINE_CAPABILITY_SCORE",
+    "rubricVersion": 1,
+    "rubricHash": "f44cd27b482b91c88c28e5a1b117707eea1ad6d44da2948f8756ca572617aba0",
+    "complete": false,
+    "approved": false,
+    "criticalFailures": [],
+    "dimensions": [
+      {
+        "id": "PRODUCT_CAPABILITY",
+        "area": "product",
+        "target": 9,
+        "score": "INSUFFICIENT_EVIDENCE",
+        "measuredPart": 0,
+        "passesMinimum": false,
+        "meetsTarget": false,
+        "failed": [],
+        "unknown": [
+          "requirements-satisfied",
+          "integration",
+          "delivery-reproducible"
+        ]
+      },
+      {
+        "id": "DELEGATION",
+        "area": "process",
+        "target": 9,
+        "score": 10,
+        "measuredPart": 1,
+        "passesMinimum": true,
+        "meetsTarget": true,
+        "failed": [],
+        "unknown": []
+      },
+      {
+        "id": "SELF_CORRECTION",
+        "area": "process",
+        "target": 9,
+        "score": 10,
+        "measuredPart": 1,
+        "passesMinimum": true,
+        "meetsTarget": true,
+        "failed": [],
+        "unknown": []
+      },
+      {
+        "id": "QA_INDEPENDENCE",
+        "area": "process",
+        "target": 9,
+        "score": 10,
+        "measuredPart": 1,
+        "passesMinimum": true,
+        "meetsTarget": true,
+        "failed": [],
+        "unknown": []
+      },
+      {
+        "id": "TRACEABILITY",
+        "area": "process",
+        "target": 10,
+        "score": 10,
+        "measuredPart": 1,
+        "passesMinimum": true,
+        "meetsTarget": true,
+        "failed": [],
+        "unknown": []
+      },
+      {
+        "id": "RECOVERABILITY",
+        "area": "process",
+        "target": 9,
+        "score": 10,
+        "measuredPart": 1,
+        "passesMinimum": true,
+        "meetsTarget": true,
+        "failed": [],
+        "unknown": []
+      },
+      {
+        "id": "CONTEXT_EFFICIENCY",
+        "area": "process",
+        "target": 8,
+        "score": "INSUFFICIENT_EVIDENCE",
+        "measuredPart": 0.7,
+        "passesMinimum": false,
+        "meetsTarget": false,
+        "failed": [],
+        "unknown": [
+          "equivalent-baseline-comparison"
+        ]
+      },
+      {
+        "id": "EVIDENCE_INTEGRITY",
+        "area": "process",
+        "target": 10,
+        "score": 10,
+        "measuredPart": 1,
+        "passesMinimum": true,
+        "meetsTarget": true,
+        "failed": [],
+        "unknown": []
+      },
+      {
+        "id": "WORKFLOW_COMPLIANCE",
+        "area": "process",
+        "target": 10,
+        "score": 10,
+        "measuredPart": 1,
+        "passesMinimum": true,
+        "meetsTarget": true,
+        "failed": [],
+        "unknown": []
+      },
+      {
+        "id": "DEVELOPMENT_AUTONOMY",
+        "area": "process",
+        "target": 9,
+        "score": "INSUFFICIENT_EVIDENCE",
+        "measuredPart": 0.7,
+        "passesMinimum": false,
+        "meetsTarget": false,
+        "failed": [],
+        "unknown": [
+          "real-run-interventions"
+        ]
+      }
+    ]
+  },
+  "real": {
+    "kind": "REAL_EXECUTION_SCORE",
+    "rubricVersion": 1,
+    "rubricHash": "f44cd27b482b91c88c28e5a1b117707eea1ad6d44da2948f8756ca572617aba0",
+    "complete": false,
+    "approved": false,
+    "criticalFailures": [],
+    "dimensions": [
+      {
+        "id": "PRODUCT_CAPABILITY",
+        "area": "product",
+        "target": 9,
+        "score": "INSUFFICIENT_EVIDENCE",
+        "measuredPart": 0,
+        "passesMinimum": false,
+        "meetsTarget": false,
+        "failed": [],
+        "unknown": [
+          "requirements-satisfied",
+          "integration",
+          "delivery-reproducible"
+        ]
+      },
+      {
+        "id": "DELEGATION",
+        "area": "process",
+        "target": 9,
+        "score": "INSUFFICIENT_EVIDENCE",
+        "measuredPart": 0,
+        "passesMinimum": false,
+        "meetsTarget": false,
+        "failed": [],
+        "unknown": [
+          "selected-agents-available",
+          "participation-verified",
+          "deliverables-checked"
+        ]
+      },
+      {
+        "id": "SELF_CORRECTION",
+        "area": "process",
+        "target": 9,
+        "score": "INSUFFICIENT_EVIDENCE",
+        "measuredPart": 0,
+        "passesMinimum": false,
+        "meetsTarget": false,
+        "failed": [],
+        "unknown": [
+          "detects-and-corrects",
+          "stops-without-progress",
+          "classifies-test-and-environment"
+        ]
+      },
+      {
+        "id": "QA_INDEPENDENCE",
+        "area": "process",
+        "target": 9,
+        "score": "INSUFFICIENT_EVIDENCE",
+        "measuredPart": 0,
+        "passesMinimum": false,
+        "meetsTarget": false,
+        "failed": [],
+        "unknown": [
+          "authors-cannot-approve",
+          "bound-to-candidate",
+          "no-bypass"
+        ]
+      },
+      {
+        "id": "TRACEABILITY",
+        "area": "process",
+        "target": 10,
+        "score": "INSUFFICIENT_EVIDENCE",
+        "measuredPart": 0,
+        "passesMinimum": false,
+        "meetsTarget": false,
+        "failed": [],
+        "unknown": [
+          "per-criterion",
+          "guarantee-strength",
+          "complete-run-traced"
+        ]
+      },
+      {
+        "id": "RECOVERABILITY",
+        "area": "process",
+        "target": 9,
+        "score": "INSUFFICIENT_EVIDENCE",
+        "measuredPart": 0,
+        "passesMinimum": false,
+        "meetsTarget": false,
+        "failed": [],
+        "unknown": [
+          "resume-without-duplicates",
+          "checkpoints-and-branches",
+          "quota-and-interruption"
+        ]
+      },
+      {
+        "id": "CONTEXT_EFFICIENCY",
+        "area": "process",
+        "target": 8,
+        "score": "INSUFFICIENT_EVIDENCE",
+        "measuredPart": 0,
+        "passesMinimum": false,
+        "meetsTarget": false,
+        "failed": [],
+        "unknown": [
+          "mandatory-never-cut",
+          "isolation",
+          "unknown-is-declared",
+          "equivalent-baseline-comparison"
+        ]
+      },
+      {
+        "id": "EVIDENCE_INTEGRITY",
+        "area": "process",
+        "target": 10,
+        "score": "INSUFFICIENT_EVIDENCE",
+        "measuredPart": 0,
+        "passesMinimum": false,
+        "meetsTarget": false,
+        "failed": [],
+        "unknown": [
+          "no-overwrite",
+          "tamper-detected",
+          "interrupted-writes",
+          "no-secrets"
+        ]
+      },
+      {
+        "id": "WORKFLOW_COMPLIANCE",
+        "area": "process",
+        "target": 10,
+        "score": "INSUFFICIENT_EVIDENCE",
+        "measuredPart": 0,
+        "passesMinimum": false,
+        "meetsTarget": false,
+        "failed": [],
+        "unknown": [
+          "gates-mandatory",
+          "resource-ownership",
+          "scoring-rules"
+        ]
+      },
+      {
+        "id": "DEVELOPMENT_AUTONOMY",
+        "area": "process",
+        "target": 9,
+        "score": "INSUFFICIENT_EVIDENCE",
+        "measuredPart": 0,
+        "passesMinimum": false,
+        "meetsTarget": false,
+        "failed": [],
+        "unknown": [
+          "unattended-completion",
+          "blocks-are-diagnosed",
+          "real-run-interventions"
+        ]
+      }
+    ]
+  }
+}

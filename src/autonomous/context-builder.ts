@@ -10,7 +10,8 @@ import { sha256 } from "./content.ts";
 import type { Finding } from "./findings.ts";
 import { PRODUCT, type Revision } from "./revision.ts";
 
-export type AgentRole = "analyst" | "planner" | "architect" | "test_author" | "developer" | "validator" | "diagnostician" | "debugger" | "reviewer" | "qa";
+export type AgentRole = "analyst" | "planner" | "architect" | "test_author" | "developer" | "validator" | "diagnostician" | "debugger" | "reviewer" | "qa"
+  | "specialist" | "increment_review" | "increment_qa";
 export const WRITERS: readonly AgentRole[] = ["developer", "debugger"];
 
 /** What is asked of each role, whatever the catalog prompt of its agent says. */
@@ -25,6 +26,9 @@ const TASK_OF: Record<AgentRole, string> = {
   debugger: "an earlier correction did not work. Fix the problem in a different way.",
   reviewer: "judge each criterion on the code, and each open finding.",
   qa: "match each criterion with the test results that prove it.",
+  specialist: "contribute only your own responsibility. Refer to existing criteria, tasks or files. You change nothing and approve nothing.",
+  increment_review: "judge this task only, on its code: one verdict for each of its criteria, with evidence. List conditions still to be met, and which earlier ones are met.",
+  increment_qa: "judge the behaviour of this task only, against the original criteria: one verdict for each, citing the passing tests that prove it.",
 };
 
 export interface ContextInput {
@@ -99,7 +103,7 @@ export function buildContext(x: ContextInput): BuiltContext {
   add("budget", `Budget left: ${Math.max(0, budget.budget.maxInvocations - budget.used.invocations)} invocations, ${Math.max(0, budget.budget.maxCorrections - budget.used.corrections)} corrections, ${Math.max(0, Math.floor(budget.budget.maxMinutes - budget.used.minutes))} active minutes.`);
   add("findings", x.findings.length ? `Open findings:\n${x.findings.map((f) => `${f.id} [${f.severity}]${f.file ? ` ${f.file}` : ""}: ${f.message}`).join("\n")}` : "");
   // QA can only refer to tests that ran, and by these names.
-  add("tests", results.length && (role === "qa" || role === "reviewer" || role === "debugger")
+  add("tests", results.length && (role === "qa" || role === "increment_qa" || role === "increment_review" || role === "reviewer" || role === "debugger")
     ? `Test results of this revision:\n${results.map((r) => `${r.suiteId}: ${r.outcome}. ${Object.entries(r.cases).map(([k, o]) => `${r.suiteId}::${k} ${o}`).join("; ")}`).join("\n")}` : "");
   const dependencies = (plan?.tasks ?? []).filter((t) => task?.dependsOn.includes(t.id));
   add("dependencies", dependencies.length ? `Already done, which this task depends on:\n${dependencies.map((t) => `${t.id}: ${t.title} (${t.files.join(", ")})`).join("\n")}` : "", false);
@@ -128,7 +132,14 @@ export function buildContext(x: ContextInput): BuiltContext {
 
   used = required;
   const text: string[] = [];
+  const seen = new Set<string>();
   for (const p of parts) {
+    // The same words twice add nothing: the first copy stays, so nothing mandatory is lost.
+    if (seen.has(p.text)) {
+      sections.push({ name: p.name, mandatory: p.mandatory, included: false, tokens: 0, reason: "duplicate" });
+      continue;
+    }
+    seen.add(p.text);
     const tokens = estimateTokens(p.text);
     const included = p.mandatory || used + tokens <= x.limitTokens;
     if (included) {

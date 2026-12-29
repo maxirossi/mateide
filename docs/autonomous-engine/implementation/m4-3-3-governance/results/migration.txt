@@ -1,0 +1,10 @@
+version 10 -> 11 (expected 11)
+integrity: ok; broken references: 0; tables that lost rows: none
+  ai_agent_profiles: 0 -> 0
+  ai_agent_versions: 0 -> 0
+  ai_approvals: 0 -> 0
+  ai_artifacts: 0 -> 0
+  ai_blobs: 0 -> 0
+  ai_branches: 0 -> 0
+  ai_checkpoints: 0 -> 0
+  ai_contents: 0 -> 0

@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { detectCapabilities } from "../../src/autonomous/capabilities.ts";
+import { EvidenceStore } from "../../src/autonomous/governance/evidence.ts";
 import { ExecutionController } from "../../src/autonomous/execution.ts";
 import { AgentExecutor } from "../../src/autonomous/executor.ts";
 import { fakeProvider } from "../../src/autonomous/executor-providers.ts";
@@ -44,6 +45,8 @@ export function project(n, { chain = false, requirement, smoke = true } = {}) {
 const USAGE = { inputTokens: 200, outputTokens: 40, cacheReadTokens: null, cacheCreationTokens: null, reportedCostUsd: null, turns: 1, durationMs: 3, model: null, sessionId: null, toolCalls: 0 };
 const WORK = { summary: "done", filesChanged: [], claims: [], blockers: [] };
 
+const criteriaOf = (p, task) => p.plan.tasks.find((t) => t.id === task).criteria;
+
 /**
  * The default behaviour of every role. `o.roles[role]` replaces it: it gets the request and a description of the call
  * and returns the answer, or yields provider events itself.
@@ -77,6 +80,14 @@ export function standard(p, call) {
       return { summary: "One module per function." };
     case "planner":
       return { plan: p.plan };
+    case "specialist":
+      return { summary: "checked my own responsibility", references: [prompt.includes("You may refer to: c1") ? "c1" : p.file(1)], concerns: [] };
+    case "increment_review":
+      return { verdicts: criteriaOf(p, task).map((k) => ({ criterion: k, met: true, evidence: "def f" })), conditions: [], conditionsMet: [] };
+    case "increment_qa": {
+      const ran = criteriaOf(p, task);
+      return { verdicts: ran.map((k) => ({ criterion: k, met: true, evidence: "the protected test passes", tests: [`s${k.slice(1)}`] })), conditions: [], conditionsMet: [] };
+    }
     case "test_author":
       return { tests: p.ids.filter((k) => prompt.includes(`guard_${k} (`)).map((k) => ({ module: `guard_${k}`, content: p.test(k) })) };
     case "developer": {
@@ -119,14 +130,15 @@ export function harness(p, o = {}) {
   const agents = o.agents ?? AGENTS;
   const executor = new AgentExecutor({ controller: c, providers: { fake: t.provider, ...o.providers }, permissions, capabilities, thermal, stagingRoot: join(root, "staging"), agents, overrides: o.overrides, stopGraceMs: o.stopGraceMs });
   const runner = o.runner ?? sandboxRunner(sandbox, capabilities);
-  const loop = new WorkflowLoop({ controller: c, executor, runner, capabilities, dataDir: join(root, "engine"), owner: o.owner, leaseMs: o.leaseMs });
+  const evidence = o.evidence === false ? undefined : new EvidenceStore(c.store, join(root, "evidence"));
+  const loop = new WorkflowLoop({ controller: c, executor, runner, capabilities, dataDir: join(root, "engine"), owner: o.owner, leaseMs: o.leaseMs, evidence });
   const grant = (executionId, workspaceId, path) => {
-    for (const a of AGENTS) for (const capability of ["filesystem.read", "filesystem.write"]) permissions.decide({ workspaceId, agentId: a.id, capability, resourceScope: path, runId: executionId }, "allow_run");
+    for (const a of agents) for (const capability of ["filesystem.read", "filesystem.write"]) permissions.decide({ workspaceId, agentId: a.id, capability, resourceScope: path, runId: executionId }, "allow_run");
   };
   const start = (more = {}) => {
     const id = loop.startRun({ workspaceId: more.workspaceId ?? "w", workspacePath: ws, requirement: more.requirement ?? p.requirement, model: "scripted", provider: "fake", budget: more.budget, smoke: more.smoke ?? "MODULE_IMPORT", config: { sdd: "light", ...more.config } });
     if (more.grant !== false) grant(id, more.workspaceId ?? "w", ws);
     return id;
   };
-  return { root, dbPath, ws, c, loop, executor, permissions, grant, start, calls: t.calls, clock, roles: () => t.calls.map((x) => (x.task ? `${x.role}:${x.task}` : x.role)) };
+  return { root, dbPath, ws, evidence, c, loop, executor, permissions, grant, start, calls: t.calls, clock, roles: () => t.calls.map((x) => (x.task ? `${x.role}:${x.task}` : x.role)) };
 }

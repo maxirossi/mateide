@@ -347,6 +347,10 @@ export class ExecutionController {
     else if (!silent.length && !unsure.length) this.go(id, "QA");
     return this.view(id).state;
   }
+  /** An independent check of one increment did not approve while the whole was being reviewed. */
+  sendBack(id: string, reason: string) {
+    this.go(id, "FIXING", reason);
+  }
   qaDone(id: string) {
     if (!this.latestQa(id)) throw new Error("There is no QA result for this revision.");
     this.go(id, "VALIDATING");

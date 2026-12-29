@@ -8,6 +8,11 @@ import { HumanControl, person } from "./checkpoints.ts";
 import { sha256 } from "./content.ts";
 import { FINAL, planError, type ExecutionController, type Plan, type PlanTask, type State } from "./execution.ts";
 import type { Budget } from "./gatePolicy.ts";
+import type { EvidenceStore, NewEvidence } from "./governance/evidence.ts";
+import { candidateHash, completionBlockers, DEFAULT_AGENT, history, incrementProblem, missingConsultant, missingGate, pendingConditions, referable, supersededCriteria, type Blocker, type GovernanceConfig, type IncrementRecord } from "./governance/govern.ts";
+import { ResourceManager, type Want } from "./governance/resources.ts";
+import { contractOf, participation, preflight, ROSTER_HASH, ROSTER_VERSION, selectTeam, type ConsultPhase, type Participant } from "./governance/roster.ts";
+import { metrics, traceMatrix, weakenings, type Metrics, type TraceRow } from "./governance/trace.ts";
 import type { AgentExecutor, InvokeRequest, InvokeResult } from "./executor.ts";
 import type { AgentRole } from "./context-builder.ts";
 import { ruling, type Verdict } from "./expectations.ts";
@@ -43,14 +48,16 @@ export interface WorkflowConfig {
   maxCorrectionRounds: number;
   /** Rounds without fewer open problems than ever before. */
   maxStalled: number;
+  /** Increment gates, team participation, traceability and sealed evidence. Off unless asked for. */
+  governance?: GovernanceConfig;
 }
 const DEFAULTS: WorkflowConfig = { sdd: "auto", maxRetries: 2, maxCorrectionRounds: 2, maxStalled: 3 };
 type Stored = WorkflowConfig & { protectedDir: string };
 
 export type Action =
   | { kind: "start_planning" }
-  | { kind: "invoke"; role: AgentRole; requestId: string; taskId?: string; attempt?: number; findingIds?: string[]; brief?: InvokeRequest["brief"]; reason: string }
-  | { kind: "apply"; role: AgentRole; invocationId: string; taskId?: string; findingIds?: string[]; reason: string }
+  | { kind: "invoke"; role: AgentRole; agentId?: string; requestId: string; taskId?: string; attempt?: number; findingIds?: string[]; brief?: InvokeRequest["brief"]; reason: string }
+  | { kind: "apply"; role: AgentRole; agentId?: string; invocationId: string; taskId?: string; findingIds?: string[]; reason: string }
   | { kind: "run_tasks" }
   | { kind: "deliver"; reason: string }
   | { kind: "test"; reason: string }
@@ -87,8 +94,10 @@ export class WorkflowLoop {
   private dataDir: string;
   readonly owner: string;
   private leaseMs: number;
+  evidenceStore: EvidenceStore | null;
+  resources: ResourceManager;
 
-  constructor(o: { controller: ExecutionController; executor: AgentExecutor; runner: TestRunner; capabilities: SandboxCapabilities; /** Outside every workspace. */ dataDir: string; owner?: string; leaseMs?: number }) {
+  constructor(o: { controller: ExecutionController; executor: AgentExecutor; runner: TestRunner; capabilities: SandboxCapabilities; /** Outside every workspace. */ dataDir: string; owner?: string; leaseMs?: number; /** Outside every workspace; required for governed executions. */ evidence?: EvidenceStore }) {
     this.c = o.controller;
     this.executor = o.executor;
     this.control = new HumanControl(o.controller);
@@ -98,6 +107,8 @@ export class WorkflowLoop {
     this.dataDir = resolve(o.dataDir);
     this.owner = o.owner ?? randomUUID();
     this.leaseMs = o.leaseMs ?? 15_000;
+    this.evidenceStore = o.evidence ?? null;
+    this.resources = new ResourceManager(o.controller.store, o.controller.clock);
   }
 
   // ---- records
@@ -134,9 +145,20 @@ export class WorkflowLoop {
 
   startRun(r: { workspaceId: string; workspacePath: string; requirement: string; model: string; provider: string; budget?: Budget; smoke?: SmokeLevel; config?: Partial<WorkflowConfig> }): string {
     this.simulatedOnly(r.provider);
+    if (r.config?.governance) this.check(r.config, r.workspacePath);
     const id = this.c.create({ workspaceId: r.workspaceId, workspacePath: r.workspacePath, prompt: r.requirement, model: r.model, provider: r.provider, budget: r.budget, smoke: r.smoke });
     this.attach(id, r.config ?? {}, join(this.dataDir, "protected", id));
     return id;
+  }
+  /** Refuses to start, saying why, when a selected agent could not do its part. */
+  private check(config: Partial<WorkflowConfig>, workspacePath: string) {
+    if (!this.evidenceStore) throw new Error("PREFLIGHT_FAILED: a governed execution needs an evidence store.");
+    const ws = resolve(workspacePath);
+    const root = this.evidenceStore.root;
+    if (root === ws || root.startsWith(ws + sep) || ws.startsWith(root + sep)) throw new Error("PREFLIGHT_FAILED: the evidence store must be outside the workspace.");
+    const g = config.governance!;
+    const issues = preflight({ selected: selectTeam(g.profile, g.extra), profiles: this.executor.agentProfiles(), agents: config.agents });
+    if (issues.length) throw new Error(`PREFLIGHT_FAILED: ${issues.map((i) => `${i.agentId} ${i.code}: ${i.detail}`).join(" | ")}`);
   }
   private attach(id: string, config: Partial<WorkflowConfig>, protectedDir: string) {
     mkdirSync(protectedDir, { recursive: true, mode: 0o700 });
@@ -274,7 +296,7 @@ export class WorkflowLoop {
   private planning(id: string): Action {
     const cfg = this.config(id);
     const round = this.replans(id);
-    const full = cfg.sdd === "full" || (cfg.sdd === "auto" && !this.trivial(id));
+    const full = cfg.sdd === "full" || (!!cfg.governance && cfg.governance.profile !== "MINIMAL") || (cfg.sdd === "auto" && !this.trivial(id));
     if (full) {
       const spec = this.spec(id);
       if (!spec || spec.round !== round) {
@@ -285,9 +307,11 @@ export class WorkflowLoop {
       if (blocking.length) return { kind: "block", code: "AMBIGUOUS_REQUIREMENT", detail: blocking.map((q) => q.text).join(" | ") };
       if (!this.answer(id, `architect:${round}`)) return this.ask(id, `architect:${round}`, { role: "architect", brief: this.specBrief(id), reason: "decide the architecture" });
     }
+    const consult = this.consultation(id, "planning");
+    if (consult) return consult;
     const base = `planner:${round}`;
     const said = this.answer(id, base);
-    return said ? { kind: "apply", role: "planner", invocationId: said.invocationId, reason: "check and accept the plan" } : this.ask(id, base, { role: "planner", brief: this.specBrief(id), reason: "plan the work" });
+    return said ? { kind: "apply", role: "planner", invocationId: said.invocationId, reason: "check and accept the plan" } : this.ask(id, base, { role: "planner", brief: [...this.specBrief(id), ...this.concerns(id)], reason: "plan the work" });
   }
 
   spec(id: string): { round: number; statements: { id: string; text: string; kind: string; mandatory: boolean }[]; questions: { text: string; blocking: boolean }[] } | null {
@@ -307,6 +331,11 @@ export class WorkflowLoop {
     return [{ name: "specification", text: `Specification (only EXPLICIT and CONSTRAINT come from the request; the rest is inferred and yields to the person):\n${spec.statements.map((s) => `${s.id} [${s.kind}${s.mandatory ? ", mandatory" : ""}] ${s.text}`).join("\n")}` }];
   }
 
+  /** What consultants raised before planning reaches the planner; it is advice, not a requirement. */
+  private concerns(id: string): NonNullable<InvokeRequest["brief"]> {
+    const said = this.steps(id, "consulted").flatMap((s) => ((s.data.said as string[] | undefined) ?? []).map((x) => `${s.key}: ${x}`));
+    return said.length ? [{ name: "concerns", text: `Concerns raised by consulted specialists:\n${said.join("\n")}` }] : [];
+  }
   private protectedPath(dir: string, module: string): string {
     const full = resolve(dir, `${module.replaceAll(".", "/")}.py`);
     if (!/^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$/.test(module) || !full.startsWith(dir + sep)) throw new Error(`Bad suite module: ${module}`);
@@ -333,6 +362,8 @@ export class WorkflowLoop {
     const head = this.c.view(id).head!;
     // Finished work is tested before more is built on it, also when the process died in between.
     if (done.size && !this.steps(id, "tested").some((s) => s.revision === head && s.data.done === [...done].sort().join()) && this.runnable(plan, done).length) return { kind: "deliver", reason: "test what was delivered" };
+    const gate = this.increment(id);
+    if (gate) return gate;
     const s = schedule(plan, done);
     if (!s.pending.length) return { kind: "deliver", reason: "every task is done" };
     if (!s.next) return { kind: "block", code: "NO_PROGRESS_POSSIBLE", detail: s.blocked.map((b) => `${b.task.id} waits for ${b.waitsFor.join(", ")}`).join("; ") };
@@ -340,14 +371,18 @@ export class WorkflowLoop {
   }
   private develop(id: string, task: PlanTask): Action {
     const agent = task.agent ?? this.config(id).agents?.developer;
+    const sentBack = this.config(id).governance ? this.steps(id, "increment_rejected", task.id).at(-1) : undefined;
     if (agent && !this.executor.agentProfiles().some((a) => a.id === agent && a.enabled && a.role === "developer")) return { kind: "block", code: "NO_COMPATIBLE_AGENT", detail: `Task ${task.id} needs ${agent}, which is not an enabled developer.` };
     const redo = this.steps(id, "redo", task.id).length;
+    const stuck = this.stuck(id, task.id);
+    if (stuck) return stuck;
     const interrupted = this.c.ledger.invocations(id).some((i) => i.role === "developer" && i.taskId === task.id && i.status === "UNKNOWN");
     const brief = [
       ...(redo ? [{ name: "redo", text: "This task was done before and is sent back because of a new instruction of the person." }] : []),
+      ...(sentBack ? [{ name: "increment rejection", text: `The independent check of this task did not pass:\n${(sentBack.data.reasons as string[]).join("\n")}` }] : []),
       ...(interrupted ? [{ name: "interrupted", text: "A previous attempt was interrupted: the files may be partly written. Check them." }] : []),
     ];
-    return this.ask(id, `dev:${task.id}:${this.replans(id)}.${redo}`, { role: "developer", taskId: task.id, attempt: 1, brief, reason: `task ${task.id}: ${task.title}` });
+    return this.ask(id, `dev:${task.id}:${this.replans(id)}.${redo}`, { role: "developer", taskId: task.id, attempt: sentBack ? 2 : 1, brief, reason: `task ${task.id}: ${task.title}` });
   }
 
   /** While tasks remain, only the suites whose criteria are completely built are expected to pass. */
@@ -358,6 +393,10 @@ export class WorkflowLoop {
   }
 
   private judging(id: string, role: "reviewer" | "qa"): Action {
+    if (role === "reviewer") {
+      const first = this.increment(id) ?? this.consultation(id, "review");
+      if (first) return first;
+    }
     const head = this.c.view(id).head!;
     const current = role === "reviewer" ? this.c.review(id) : this.c.qa(id);
     const base = `${role}:${head}`;
@@ -378,6 +417,8 @@ export class WorkflowLoop {
     if (pending.length) return { kind: "block", code: "TASKS_PENDING", detail: pending.map((t) => t.id).join(", ") };
     const conflicts = this.decisionConflicts(id);
     if (conflicts.length) return { kind: "block", code: "DECISION_PENDING", detail: conflicts.join("; ") };
+    const [blocker] = this.blockers(id);
+    if (blocker) return { kind: "block", code: blocker.code, detail: blocker.detail };
     return { kind: "complete" };
   }
   /** An agent's proposal about something a person already decided waits for that person. */
@@ -411,6 +452,11 @@ export class WorkflowLoop {
   private fixing(id: string): Action {
     const tests = this.writeTests(id);
     if (tests) return tests;
+    if (this.config(id).governance) {
+      const done = doneTasks(this.c, id);
+      const back = this.c.plan(id)!.tasks.find((t) => !done.has(t.id) && this.steps(id, "increment_rejected", t.id).length);
+      if (back) return this.develop(id, back);
+    }
     const head = this.c.view(id).head!;
     const open = this.c.findings.list(id).filter((f) => f.blocking && OPEN.includes(f.status));
     if (!open.length) {
@@ -501,6 +547,7 @@ export class WorkflowLoop {
         await this.test(id, workspace);
         return true;
       case "complete": {
+        if (this.config(id).governance) this.seal(id, { type: "traceability", category: "reports", name: "traceability.json", content: { trace: this.trace(id), roster: this.roster(id), metrics: this.metrics(id), rosterVersion: ROSTER_VERSION, rosterHash: ROSTER_HASH }, attemptId: `complete-${this.c.view(id).head!.slice(0, 12)}`, invocationId: null, taskId: null, author: "engine", agentId: null });
         const verdict = this.c.complete(id, this.hash(id));
         if (verdict.passed) this.say(id, `verified: ${verdict.gates.length} gates pass; smoke ${verdict.smoke.smokeLevel ?? "none"}`);
         else {
@@ -565,7 +612,25 @@ export class WorkflowLoop {
     let r: InvokeResult;
     try {
       const { kind: _, reason: __, ...request } = a;
-      r = await this.executor.invoke({ ...request, executionId: id, agentId: (a.taskId && a.role === "developer" ? this.c.plan(id)!.tasks.find((t) => t.id === a.taskId)!.agent : undefined) ?? this.config(id).agents?.[a.role], signal: stop.signal });
+      const cfg = this.config(id);
+      const task = a.taskId ? this.c.plan(id)!.tasks.find((t) => t.id === a.taskId) : undefined;
+      const agentId = a.agentId ?? (a.role === "developer" ? task?.agent : undefined) ?? cfg.agents?.[a.role] ?? (cfg.governance ? DEFAULT_AGENT[a.role] : undefined);
+      // Only writers need their files to themselves; readers work on a copy.
+      const wants: Want[] = cfg.governance && task && (a.role === "developer" || a.role === "debugger")
+        ? task.files.map((f) => ({ kind: "path", name: join(this.c.store.getRun(id)!.workspacePath, f), mode: "write" })) : [];
+      const contract = cfg.governance && agentId ? contractOf(agentId) : undefined;
+      const lock = this.locked(id, wants, stop);
+      if (!lock.ok) {
+        this.say(id, `paused (interrupted): ${lock.detail}`);
+        this.c.pause(id, "interrupted");
+        return false;
+      }
+      try {
+        r = await this.executor.invoke({ ...request, executionId: id, agentId, signal: stop.signal, ...(contract?.contextBudget && { maxContextTokens: contract.contextBudget }) });
+      } finally {
+        lock.release();
+      }
+      if (cfg.governance && r.invocationId) this.record(id, a, r, agentId!);
     } finally {
       clearInterval(watch);
     }
@@ -590,7 +655,7 @@ export class WorkflowLoop {
           this.note(id, "rejected", null, { why: r.detail }, r.invocationId);
           return true;
         }
-        this.apply(id, { kind: "apply", role: a.role, invocationId: r.invocationId!, taskId: a.taskId, findingIds: a.findingIds, reason: a.reason }, r.output);
+        this.apply(id, { kind: "apply", role: a.role, agentId: a.agentId, invocationId: r.invocationId!, taskId: a.taskId, findingIds: a.findingIds, reason: a.reason }, r.output);
         return true;
       case "RATE_LIMITED": return pause("usage_limit", r.detail, r.resetsAt);
       case "UNKNOWN": return pause("interrupted", "the result of an invocation is unknown; it is not repeated on its own");
@@ -707,6 +772,19 @@ export class WorkflowLoop {
         this.checkpoint(id);
         return;
       }
+      case "specialist": {
+        const said = output as { summary: string; references: string[]; concerns: { severity: Finding["severity"]; message: string; file: string }[] };
+        const known = referable(this.c, id, (this.spec(id)?.statements ?? []).map((s) => s.id));
+        const invented = said.references.filter((x) => !known.has(x));
+        if (!said.references.length || invented.length) return reject(invented.length ? `it refers to things that do not exist: ${invented.join(", ")}` : "it refers to nothing verifiable");
+        if (this.c.view(id).state === "REVIEWING") for (const k of said.concerns.filter((k) => k.severity === "critical" || k.severity === "high")) this.c.findings.report({ executionId: id, source: "agent", severity: k.severity, message: k.message, file: k.file || null, foundAtRevision: this.c.view(id).head! });
+        const keep = new Retention(this.c.store).policy(this.c.store.getRun(id)!.workspaceId).mode === "FULL_REDACTED";
+        this.note(id, "consulted", a.agentId!, { concerns: said.concerns.length, references: said.references, ...(keep && { said: said.concerns.map((k) => clean(`[${k.severity}] ${k.message}`, 500)) }) }, a.invocationId);
+        return;
+      }
+      case "increment_review":
+      case "increment_qa":
+        return this.applyIncrement(id, a, output as never, reject);
       case "reviewer": {
         if (this.c.view(id).state !== "REVIEWING") return;
         const state = this.c.reviewed(id);
@@ -755,6 +833,14 @@ export class WorkflowLoop {
       this.c.pause(id, "interrupted");
       return;
     }
+    const governed = !!this.config(id).governance;
+    const lock = this.locked(id, governed ? [{ kind: "testenv", name: workspace, mode: "exclusive" }] : []);
+    if (!lock.ok) {
+      this.say(id, `paused (interrupted): ${lock.detail}`);
+      this.c.pause(id, "interrupted");
+      return;
+    }
+    try {
     await this.c.testing(id, async () => {
       const files = current.entries.filter((e) => e.type === "file").map((e) => e.path);
       this.c.recordSyntax(id, head, await this.runner.syntax({ workspace, files }));
@@ -770,9 +856,14 @@ export class WorkflowLoop {
       const recorded = new Set(this.c.results(id, head).map((r) => r.suiteId));
       for (const s of this.runnable(plan, doneTasks(this.c, id))) if (!probe.includes(s) || !recorded.has(s.id)) this.c.recordResult(id, head, await this.runner.suite(s, { workspace, protectedDir: dir }));
     });
+    } finally {
+      lock.release();
+    }
     const done = doneTasks(this.c, id);
     const pending = plan.tasks.some((t) => !done.has(t.id));
     const results = this.c.results(id, head);
+    // Every run of every suite is its own piece of evidence: a later one never replaces it.
+    if (governed) for (const r of results) if (r.resultId) this.seal(id, { type: "test-result", category: "tests", name: `${r.suiteId}.json`, content: r, attemptId: r.resultId, invocationId: null, taskId: null, author: "engine", agentId: null });
     this.say(id, `tests: ${results.map((r) => `${r.suiteId} ${r.outcome} ${r.passed}/${r.total}`).join(", ") || "no suite is due yet"}`);
     const regressions = results.flatMap((r) => Object.entries(r.cases).filter(([c, o]) => (o === "failed" || o === "error") && green.has(c)).map(([c]) => c));
     if (regressions.length) {
@@ -781,6 +872,141 @@ export class WorkflowLoop {
     }
     this.note(id, "tested", null, { done: [...done].sort().join() });
     this.c.tested(id, pending);
+  }
+
+  // ---- governance
+
+  private records(id: string): (taskId: string) => IncrementRecord[] {
+    return (taskId) => this.steps(id, "increment", taskId).map((s) => s.data as unknown as IncrementRecord);
+  }
+  private selected(id: string): string[] {
+    const g = this.config(id).governance;
+    return g ? selectTeam(g.profile, g.extra) : [];
+  }
+  private increment(id: string): Action | null {
+    if (!this.config(id).governance) return null;
+    const m = missingGate(this.c, id, this.records(id));
+    if (!m) return null;
+    const stuck = this.stuck(id, m.task.id);
+    if (stuck) return stuck;
+    const base = `${m.gate}:${m.task.id}:${m.candidate.slice(0, 16)}:${this.replans(id)}.${this.steps(id, "redo", m.task.id).length}`;
+    const said = this.answer(id, base);
+    if (said && !this.steps(id, "increment", m.task.id).some((s) => s.invocationId === said.invocationId)) return { kind: "apply", role: m.gate, invocationId: said.invocationId, taskId: m.task.id, reason: `apply the ${m.gate} of ${m.task.id}` };
+    // QA is given the criteria and the candidate, never what the reviewer concluded.
+    const open = m.gate === "increment_review" ? pendingConditions(this.records(id)(m.task.id)) : [];
+    const brief = open.length ? [{ name: "conditions", text: `Conditions of an earlier review, still open:\n${open.join("\n")}` }] : [];
+    return this.ask(id, base, { role: m.gate, taskId: m.task.id, brief, reason: `${m.gate} of ${m.task.id}` });
+  }
+  /** An increment rejected more times than corrections are allowed. A person stepping in gives it new chances. */
+  private stuck(id: string, taskId: string): Action | null {
+    if (!this.config(id).governance) return null;
+    const rejected = this.steps(id, "increment_rejected", taskId).filter((s) => s.seq > (this.steps(id, "person").at(-1)?.seq ?? 0));
+    if (rejected.length <= this.config(id).maxCorrectionRounds) return null;
+    return { kind: "block", code: "INCREMENT_UNRESOLVED", detail: `${taskId} was rejected ${rejected.length} times: ${(rejected.at(-1)!.data.reasons as string[]).join(" | ")}` };
+  }
+  private applyIncrement(id: string, a: Extract<Action, { kind: "apply" }>, output: { verdicts: { criterion: string; met: boolean; evidence: string; tests?: string[] }[]; conditions: string[]; conditionsMet: string[] }, reject: (why: string) => void) {
+    const task = this.c.plan(id)!.tasks.find((t) => t.id === a.taskId)!;
+    const gate = a.role as "increment_review" | "increment_qa";
+    const inv = this.c.ledger.invocation(a.invocationId)!;
+    if (inv.outputRevision !== this.c.view(id).head) return reject("it judged another version of the work");
+    if (this.c.ledger.invocations(id).some((i) => i.outputRevision && i.outputRevision !== i.inputRevision && i.agentId === inv.agentId)) return reject(`${inv.agentId} wrote part of this work and cannot approve it`);
+    const problem = incrementProblem(this.c, id, task, gate, output);
+    if (problem) return reject(problem);
+    const unmet = output.verdicts.filter((v) => !v.met).map((v) => `${v.criterion}: ${clean(v.evidence || "not met", 400)}`);
+    const record: IncrementRecord = { gate, candidate: candidateHash(this.c, id, this.c.plan(id)!, task), approved: !unmet.length, agentId: inv.agentId, conditions: output.conditions.map((x) => clean(x, 400)), conditionsMet: output.conditionsMet.map((x) => clean(x, 400)), reasons: unmet };
+    this.c.store.tx(() => {
+      this.note(id, "increment", task.id, record as unknown as Record<string, unknown>, a.invocationId);
+      const open = pendingConditions(this.records(id)(task.id));
+      const reasons = [...unmet, ...(gate === "increment_review" ? open.map((x) => `condition: ${x}`) : [])];
+      if (!reasons.length) return;
+      this.note(id, "increment_rejected", task.id, { gate, reasons }, a.invocationId);
+      this.note(id, "redo", task.id, { mark: Number(rows(this.c.store, "SELECT COALESCE(MAX(rowid), 0) AS n FROM ai_invocations")[0].n) });
+      // While reviewing the whole, sending a task back reopens the execution.
+      if (this.c.view(id).state === "REVIEWING") this.c.sendBack(id, `${gate} did not approve ${task.id}`);
+    });
+    this.say(id, `${gate} of ${task.id}: ${unmet.length ? "rejected" : record.conditions.length ? "approved with conditions, pending" : "approved"}`);
+  }
+  private consultation(id: string, phase: ConsultPhase): Action | null {
+    if (!this.config(id).governance) return null;
+    const consulted = new Set(this.steps(id, "consulted").map((s) => s.key!));
+    const agentId = missingConsultant(this.c, id, this.selected(id), phase, consulted);
+    if (!agentId) return null;
+    const base = `consult:${agentId}:${phase}.${this.replans(id)}`;
+    const said = this.answer(id, base);
+    if (said) return { kind: "apply", role: "specialist", agentId, invocationId: said.invocationId, reason: `record what ${agentId} said` };
+    const known = referable(this.c, id, (this.spec(id)?.statements ?? []).map((s) => s.id));
+    return this.ask(id, base, { role: "specialist", agentId, brief: [...this.specBrief(id), { name: "responsibility", text: `Your responsibility: ${contractOf(agentId)!.purpose}\nYou may refer to: ${[...known].join(", ")}` }], reason: `consult ${agentId}` });
+  }
+
+  private locked(id: string, wants: Want[], stop?: AbortController): { ok: true; release: () => void } | { ok: false; detail: string } {
+    if (!wants.length) return { ok: true, release: () => {} };
+    const owner = `${this.owner}:${id}`;
+    const grant = this.resources.acquire(owner, wants, this.leaseMs);
+    if (!grant.ok) return { ok: false, detail: `RESOURCE_CONFLICT: ${grant.conflicts.map((x) => `${x.kind} ${x.name} is held by ${x.heldBy}`).join("; ")}` };
+    const beat = setInterval(() => {
+      // A lock that expired is not taken back: the work is cut.
+      if (!this.resources.heartbeat(owner, grant.fence, this.leaseMs)) stop?.abort();
+    }, Math.max(10, this.leaseMs / 3));
+    return { ok: true, release: () => { clearInterval(beat); this.resources.release(owner, grant.fence); } };
+  }
+
+  private seal(id: string, e: Pick<NewEvidence, "type" | "category" | "name" | "content" | "attemptId" | "invocationId" | "taskId" | "author" | "agentId">) {
+    const store = this.evidenceStore!;
+    const run = this.c.store.getRun(id)!;
+    const root = lineage(this.c.store, id).at(-1)!.executionId;
+    if (store.list(root).some((r) => r.attemptId === e.attemptId && r.name === e.name && r.branchId === id)) return;
+    const mode = new Retention(this.c.store).policy(run.workspaceId).mode;
+    store.publish({ ...e, projectId: run.workspaceId, runId: root, branchId: id, milestoneId: `plan-${this.replans(id)}`, agentVersion: e.agentId ? String(ROSTER_VERSION) : null, revision: this.c.view(id).head!, requirements: (e.taskId && this.c.plan(id)?.tasks.find((t) => t.id === e.taskId)?.criteria) || [], retention: mode });
+  }
+  /** Seals what the invocation answered, and notes any weaker guarantee it states. */
+  private record(id: string, a: Extract<Action, { kind: "invoke" }>, r: InvokeResult, agentId: string) {
+    this.seal(id, { type: `invocation:${a.role}`, category: "evidence", name: "result.json", content: { status: r.status, code: r.code, detail: r.detail, output: r.output, changedFiles: r.changedFiles, violations: r.violations }, attemptId: r.invocationId!, invocationId: r.invocationId, taskId: a.taskId ?? null, author: agentId, agentId });
+    if (r.output) this.noteWeakenings(id, a.role, JSON.stringify(r.output, (_, v) => v, 1).replace(/[{}\[\]"]/g, " "), r.invocationId);
+  }
+  private noteWeakenings(id: string, source: string, text: string, invocationId: string | null = null) {
+    const criteria = this.c.plan(id)?.criteria ?? [];
+    const found = weakenings(criteria, [{ source, text }]);
+    const known = new Set(this.steps(id, "weakened").map((s) => s.key));
+    for (const w of found) if (!known.has(w.criterion)) {
+      known.add(w.criterion);
+      this.note(id, "weakened", w.criterion, { ...w }, invocationId);
+      this.say(id, `${w.criterion} asks for "${w.asked}" and ${w.source} offers "${w.offered}"`);
+    }
+  }
+
+  trace(id: string): TraceRow[] {
+    const plan = this.c.plan(id);
+    if (!plan) return [];
+    // Decisions and the request itself are compared too: a plan can be where the guarantee was lowered. Nothing is written here.
+    const decided = weakenings(plan.criteria, [{ source: "a decision", text: this.decisions.list(id).filter((d) => d.status !== "REJECTED" && d.status !== "SUPERSEDED").map((d) => `${d.title}. ${d.decision}. ${d.consequences}`).join("\n") }]);
+    const lowered = weakenings((this.requirementText(id) ?? "").split(/(?<=[.;])\s+|\n+/).map((text, i) => ({ id: `R${i + 1}`, text })), plan.criteria.map((k) => ({ source: k.id, text: k.text })));
+    const weakened = new Set([...this.steps(id, "weakened").map((s) => s.key!), ...decided.map((w) => w.criterion), ...lowered.map((w) => w.source)]);
+    const accepted = new Set(this.steps(id, "accepted_risk").map((s) => s.key!));
+    return traceMatrix(this.c, id, { weakened, accepted, superseded: supersededCriteria(this.c, id) });
+  }
+  roster(id: string): Participant[] {
+    return participation({ selected: this.selected(id), profiles: this.executor.agentProfiles(), invocations: history(this.c, id), finished: FINAL.includes(this.c.view(id).state) });
+  }
+  metrics(id: string): Metrics {
+    const contexts = this.c.store.events(id, 5000).filter((e) => e.type === "context.prepared").map((e) => {
+      const d = e.data as unknown as { sections: { reason?: string; included: boolean; tokens: number }[]; limitTokens: number };
+      const sections = Array.isArray(d.sections) ? d.sections : [];
+      return { sections, limitTokens: d.limitTokens, estimatedTokens: sections.filter((s) => s.included).reduce((n, s) => n + s.tokens, 0) };
+    });
+    return metrics(this.c.ledger.invocations(id), contexts);
+  }
+  /** Everything that stands between this execution and being complete, apart from the engine's own gates. */
+  blockers(id: string): Blocker[] {
+    if (!this.config(id).governance) return [];
+    const root = lineage(this.c.store, id).at(-1)!.executionId;
+    return completionBlockers({ c: this.c, id, selected: this.selected(id), records: this.records(id), trace: this.trace(id), integrity: this.evidenceStore!.verify(root) });
+  }
+  /** A person, and nobody else, accepts that a criterion is delivered with less than it asks. */
+  acceptRisk(id: string, criterion: string, createdBy: string, reason: string) {
+    person(createdBy);
+    if (!reason.trim() || !this.c.plan(id)?.criteria.some((k) => k.id === criterion)) throw new Error("Name a criterion of the plan and give a reason.");
+    this.note(id, "accepted_risk", criterion, { by: createdBy, reason: clean(reason, 600) });
+    this.note(id, "person", "risk", { criterion });
   }
 
   // ---- what a person and a caller can do
@@ -851,6 +1077,8 @@ export class WorkflowLoop {
     const interrupted = stale.filter((id) => this.holder(id).owner || this.c.ledger.invocations(id).some((i) => i.status === "PENDING" || i.status === "RUNNING"));
     if (!interrupted.length) return [];
     this.executor.recover(interrupted);
+    // Its writer is gone: a half written piece of evidence is set aside.
+    for (const id of interrupted) if (this.config(id).governance) this.evidenceStore?.recover(lineage(this.c.store, id).at(-1)!.executionId);
     for (const id of interrupted) this.c.store.run("UPDATE ai_workflows SET owner = NULL, lease_until = NULL WHERE run_id = ?", id);
     return interrupted;
   }

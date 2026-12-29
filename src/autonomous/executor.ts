@@ -33,11 +33,14 @@ import { NEEDS, VALIDATION_LEVELS, type Needs } from "./validation.ts";
 const STATE: Record<AgentRole, State[]> = {
   analyst: ["PLANNING"], planner: ["PLANNING"], architect: ["PLANNING"], test_author: ["READY", "FIXING"], developer: ["RUNNING", "FIXING"],
   validator: ["FIXING"], diagnostician: ["FIXING"], debugger: ["FIXING"], reviewer: ["REVIEWING"], qa: ["QA"],
+  specialist: ["PLANNING", "REVIEWING"], increment_review: ["RUNNING", "REVIEWING"], increment_qa: ["RUNNING", "REVIEWING"],
 };
 /** The catalog role that answers for each engine role. */
 const CATALOG: Record<AgentRole, AgentProfile["role"]> = {
   analyst: "planner", planner: "planner", architect: "architect", test_author: "qa", developer: "developer",
   validator: "validator", diagnostician: "debugger", debugger: "debugger", reviewer: "reviewer", qa: "qa",
+  // A consultation is always asked of a named agent.
+  specialist: "orchestrator", increment_review: "reviewer", increment_qa: "qa",
 };
 const READ_TOOLS = ["Read", "Glob", "Grep"];
 const WRITE_TOOLS = [...READ_TOOLS, "Edit", "Write"];
@@ -51,7 +54,14 @@ const decisions = list(object({ category: { type: "string", enum: [...CATEGORIES
 const withDecisions = (s: Schema, more: Record<string, Schema> = {}, optional: string[] = []): Schema =>
   ({ type: "object", properties: { ...s.properties, ...more, decisions }, required: [...(s.required ?? []), ...Object.keys(more).filter((k) => !optional.includes(k))] });
 const needs: Schema = object(Object.fromEntries(VALIDATION_LEVELS.map((l) => [l, { type: "string", enum: [...NEEDS] } as Schema])), [...VALIDATION_LEVELS]);
+const increment = (more: Record<string, Schema>) => object({
+  verdicts: list(object({ criterion: str(64), met: { type: "boolean" }, evidence: str(1000, 0), ...more }), 60),
+  conditions: list(str(500), 10), conditionsMet: list(str(500), 20),
+});
 export const OUTPUT: Record<AgentRole, Schema> = {
+  specialist: withDecisions(object({ summary: str(2000), references: list(str(400), 30), concerns: list(object({ severity: { type: "string", enum: ["critical", "high", "medium", "low", "info"] }, message: str(500), file: str(400, 0) }), 10) })),
+  increment_review: increment({}),
+  increment_qa: increment({ tests: list(str(400), 30) }),
   analyst: withDecisions(object({
     statements: list(object({ id: str(40), text: str(1000), kind: { type: "string", enum: ["EXPLICIT", "INFERRED", "ASSUMPTION", "CONSTRAINT"] }, quote: str(1000, 0), mandatory: { type: "boolean" } }), 60),
     questions: list(object({ text: str(500), blocking: { type: "boolean" } }), 10),

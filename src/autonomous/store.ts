@@ -8,7 +8,7 @@ import { NOT_KEPT, recordAgentVersion, REMOVED, sha256 } from "./content.ts";
 import { assertRunTransition, assertTaskTransition } from "./machine.ts";
 import { ACTIVE_RUN_STATUSES, type AgentProfile, type EventType, type ProviderId, type RunEvent, type RunInfo, type RunStatus, type RunSummary, type TaskStatus, type TaskView, type UsageTotals } from "./types.ts";
 
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 export const nowIso = () => new Date().toISOString();
 const ACTIVE = ACTIVE_RUN_STATUSES.map((s) => `'${s}'`).join(",");
 
@@ -231,6 +231,31 @@ export const MIGRATIONS: string[] = [
     at TEXT NOT NULL
   );
   CREATE INDEX idx_ai_workflow_steps ON ai_workflow_steps(run_id, kind, key);
+  `,
+  // 11: sealed evidence and resource locks. Evidence has no foreign key on purpose: deleting an execution never
+  // deletes what proves what it did; that takes an explicit purge, which is itself recorded.
+  `
+  CREATE TABLE ai_evidence (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    run_id TEXT NOT NULL,
+    record_json TEXT NOT NULL,
+    prev_hash TEXT NOT NULL,
+    entry_hash TEXT NOT NULL UNIQUE
+  );
+  CREATE INDEX idx_ai_evidence_run ON ai_evidence(run_id);
+  CREATE TRIGGER ai_evidence_update BEFORE UPDATE ON ai_evidence BEGIN SELECT RAISE(ABORT, 'evidence is append-only'); END;
+  CREATE TRIGGER ai_evidence_delete BEFORE DELETE ON ai_evidence BEGIN SELECT RAISE(ABORT, 'evidence is append-only'); END;
+  CREATE TABLE ai_resource_locks (
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    mode TEXT NOT NULL CHECK (mode IN ('read','write','exclusive')),
+    fence INTEGER NOT NULL,
+    lease_until INTEGER NOT NULL,
+    PRIMARY KEY (kind, name, owner)
+  );
+  CREATE TABLE ai_resource_fence (id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL);
   `,
 ];
 

@@ -1,0 +1,42 @@
+ok  01. an agent cannot write over earlier evidence
+ok  02. two results with the same name are both kept
+ok  03. sealed evidence cannot be deleted through the engine, and removal from disk is seen
+ok  04. a change made outside the engine is detected
+ok  05. an interrupted write leaves no record and is set aside, not lost
+ok  06. QA cannot be skipped by whoever coordinates
+ok  07. review cannot be skipped, per increment or at the end
+ok  08. the implementer cannot approve its own change
+ok  09. an approval of an earlier version completes nothing
+ok  10. a change voids the approvals it reaches, and only those
+ok  11. a conditional approval stays pending until a reviewer verifies it
+ok  12. a correction that introduces a regression is seen and corrected
+ok  13. a defect that survives correction changes strategy and then stops
+ok  14. an error of the test is not sent to the developer
+ok  15. an error of the environment blocks and asks no correction
+ok  16. a criterion with no test of its own is not verified
+ok  17. one test case may prove several criteria when each cites it
+ok  18. a selected agent that is not installed stops the start with a diagnosis
+ok  19. success declared without evidence is refused
+ok  20. two agents cannot write the same file
+ok  21. a container belongs to one owner
+ok  22. a lost lock fences its former owner
+ok  23. repeated rejection without progress stops
+ok  24. an exhausted quota pauses and goes on when a person resumes
+ok  25. a restart in the middle of a task repeats nothing proven
+ok  26. an incomplete checkpoint cannot be created or restored from
+ok  27. a human instruction voids what it reaches and keeps the earlier evidence
+ok  28. a branch preserves the original execution
+ok  29. no limit on context can drop the requirement
+ok  30. figures a provider did not give stay UNKNOWN
+ok  31. FULL_TEAM does not complete with a selected specialist missing
+ok  32. two agents cannot take the same port
+ok  33. documentation has no way to run tests
+ok  34. a delivery weaker than the requirement is not approved on its own
+ok  35. one dimension under 8 rejects the benchmark
+ok  36. a critical failure rejects whatever the average says, and unknown is never a pass
+ok  37. what belongs to one branch never reaches another
+ok  38. asking for the same operation again does not perform it again
+ok  39. secrets are neither sent, written outside scope nor sealed
+ok  40. a complete FULL_TEAM execution passes every gate
+
+40 governance scenarios passed, 0 failed

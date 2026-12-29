@@ -695,7 +695,7 @@ await t("an interrupted migration changes nothing from that step on, and the ori
   }
   assert.deepEqual(version(path), [SCHEMA_VERSION - 1, 1]);
   const half = new DatabaseSync(path, { readOnly: true });
-  assert.equal(half.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'ai_workflows'").get().n, 0);
+  assert.equal(half.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'ai_evidence'").get().n, 0);
   half.close();
   new Store(path).close();
   assert.deepEqual(version(path), [SCHEMA_VERSION, 1]);
