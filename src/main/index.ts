@@ -5,7 +5,7 @@ import type { LoadResult } from "../shared";
 import { claudeAccount } from "./account";
 import { bundledAgents, installAgents, listAgents, repoHasNoAgents } from "./agents";
 import { addNote, closeDb, deleteNote, listNotes, openDb, reorderNotes, noteText, setNotePrivate, updateNote } from "./db";
-import { approvePr, mergePr, prFileDiff, githubState, prDetail, refreshGithub, startGithubWatcher, stopGithubWatcher } from "./github";
+import { approvePr, mergePr, prFileDiff, githubState, prDetail, refreshGithub, reloadGithub, startGithubWatcher, stopGithubWatcher } from "./github";
 import { buildMenuTemplate, type MenuAction } from "./menu";
 import { folderArg } from "./openArgs";
 import { setLang, toLang, type Lang, t } from "../i18n/index.ts";
@@ -79,7 +79,10 @@ function writeSettings(patch: Settings): void {
 }
 
 function rememberRepo(root: string, owner?: number): void {
-  if (owner !== undefined) windowRepo.set(owner, root);
+  if (owner !== undefined && windowRepo.get(owner) !== root) {
+    windowRepo.set(owner, root);
+    void refreshGithub(); // the GitHub account follows the repository
+  }
   writeSettings({ lastRepo: root });
 }
 
@@ -417,17 +420,17 @@ app.whenReady().then(async () => {
     }
   });
   ipcMain.handle("repo:install-agents", (_e, root, overwrite) => installAgents(AGENT_TEMPLATES, String(root), overwrite === true));
-  ipcMain.handle("gh:state", () => githubState());
-  ipcMain.handle("gh:refresh", () => refreshGithub());
-  ipcMain.handle("gh:pr-detail", (_e, repo, number) => prDetail(String(repo), Number(number)));
-  ipcMain.handle("gh:pr-file-diff", (_e, repo, number, path) => prFileDiff(String(repo), Number(number), String(path)));
-  ipcMain.handle("gh:pr-merge", async (_e, repo, number) => {
-    const r = await mergePr(String(repo), Number(number));
+  ipcMain.handle("gh:state", (e) => githubState(e.sender.id));
+  ipcMain.handle("gh:refresh", (e) => reloadGithub(e.sender.id));
+  ipcMain.handle("gh:pr-detail", (e, repo, number) => prDetail(e.sender.id, String(repo), Number(number)));
+  ipcMain.handle("gh:pr-file-diff", (e, repo, number, path) => prFileDiff(e.sender.id, String(repo), Number(number), String(path)));
+  ipcMain.handle("gh:pr-merge", async (e, repo, number) => {
+    const r = await mergePr(e.sender.id, String(repo), Number(number));
     if (r.ok) void refreshGithub();
     return r;
   });
-  ipcMain.handle("gh:pr-approve", async (_e, repo, number) => {
-    const r = await approvePr(String(repo), Number(number));
+  ipcMain.handle("gh:pr-approve", async (e, repo, number) => {
+    const r = await approvePr(e.sender.id, String(repo), Number(number));
     if (r.ok) void refreshGithub();
     return r;
   });
@@ -491,7 +494,7 @@ app.whenReady().then(async () => {
   });
   if (launchFolder) openFolder(launchFolder);
   else createWindow();
-  startGithubWatcher();
+  startGithubWatcher((id) => windowRepo.get(id));
   startUpdates(autoUpdates);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

@@ -179,6 +179,8 @@ const en: Record<string, string> = {
   "No se pudo guardar ({v}).": "Could not save ({v}).",
   "gh no está instalado": "gh is not installed",
   "Respuesta inesperada de GitHub.": "Unexpected response from GitHub.",
+  "Todavía no se sabe con qué cuenta de GitHub trabajar. Actualizá la sección GitHub.": "It is not known yet which GitHub account to use. Refresh the GitHub section.",
+  "No se pudo usar la sesión de gh de {login}.": "Could not use the gh session of {login}.",
   "PR aprobado en GitHub.": "PR approved on GitHub.",
   "PR mergeado (squash).": "PR merged (squash).",
   "GitHub no devolvió el diff de este archivo (puede ser muy grande o binario).": "GitHub did not return the diff for this file (it may be too large or binary).",
