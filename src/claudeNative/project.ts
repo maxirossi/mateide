@@ -78,12 +78,14 @@ export interface NativeRun {
   id: number; requirement: string; status: "running" | "paused_usage_limit" | "interrupted" | "finished"; reason: string | null;
   lastAgent: string | null; updatedAt: string; done: number; total: number; delegations: number;
 }
-export interface NativeState { installed: boolean; runs: NativeRun[] }
+/** `agents`: the project already has MateIDE's agent profiles, even if the skills and the hook are missing. */
+export interface NativeState { installed: boolean; agents: boolean; runs: NativeRun[] }
 
 export function nativeState(root: string): NativeState {
   const installed = existsSync(join(root, ".claude", "skills", "mate-start", "SKILL.md")) && existsSync(join(root, ".claude", "hooks", "mate-hook.mjs"));
+  const agents = AGENTS.some((a) => TOOLS[a.id] && existsSync(join(root, ".claude", "agents", `${a.id}.md`)));
   const file = join(root, ".mateide", "native", "state.sqlite");
-  if (!existsSync(file)) return { installed, runs: [] };
+  if (!existsSync(file)) return { installed, agents, runs: [] };
   let db: DatabaseSync | null = null;
   try {
     db = new DatabaseSync(file, { readOnly: true });
@@ -91,6 +93,7 @@ export function nativeState(root: string): NativeState {
     const text = (v: unknown) => (typeof v === "string" ? v : null);
     return {
       installed,
+      agents,
       runs: rows.map((r) => ({
         id: Number(r.id), requirement: String(r.requirement).slice(0, 300), status: String(r.status) as NativeRun["status"], reason: text(r.reason),
         lastAgent: text(r.last_agent), updatedAt: String(r.updated_at), delegations: Number(r.n),
@@ -98,7 +101,7 @@ export function nativeState(root: string): NativeState {
       })),
     };
   } catch {
-    return { installed, runs: [] };
+    return { installed, agents, runs: [] };
   } finally {
     db?.close();
   }

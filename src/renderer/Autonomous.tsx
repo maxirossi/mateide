@@ -157,12 +157,12 @@ export function AutonomousView({ projectRoot, focus, onOpenFlow, onOpenProject }
     });
   }, [check, refresh]);
 
-  // A project MateIDE created is the default destination, with its own model and context.
+  // The open folder is the default destination; a project MateIDE created also brings its own model and context.
   useEffect(() => {
     if (!projectRoot) return;
+    setWorkspace(projectRoot);
     void window.mate.projectInfo(projectRoot).then((info) => {
       if (!info) return;
-      setWorkspace(projectRoot);
       if (info.model) setModel(info.model);
       setNumCtx(String(info.numCtx));
     });

@@ -65,8 +65,9 @@ export function ClaudeNative({ workspace, billing }: { workspace: string; billin
       <BillingPanel cwd={workspace} billing={billing} />
       <p className="muted small">{t("Instalá los agentes en la carpeta elegida, abrí Claude Code y escribí /mate-start seguido del pedido. Para seguir después de una pausa: /mate-resume.")}</p>
       {!workspace && <p className="error small">{t("Primero elegí la carpeta abajo, con «Carpeta vacía o proyecto de MateIDE…».")}</p>}
+      {state?.agents && !state.installed && <p className="small">{t("El proyecto ya tiene los agentes. Faltan las skills /mate-start y /mate-resume y el hook.")}</p>}
       <span className="auto-row">
-        <button disabled={!workspace} onClick={() => void install()}>{state?.installed ? t("Completar la instalación") : t("Instalar agentes y skills en el proyecto")}</button>
+        <button disabled={!workspace} onClick={() => void install()}>{state?.installed || state?.agents ? t("Completar la instalación") : t("Instalar agentes y skills en el proyecto")}</button>
         <button disabled={!workspace || !state?.installed || !billing.report?.allowed} onClick={() => openTerminalAt(workspace, "Claude Code", "claude")}>{t("Abrir Claude Code")}</button>
       </span>
       {note && <p className="small auto-wrap">{note}</p>}

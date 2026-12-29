@@ -94,6 +94,7 @@ const en: Record<string, string> = {
   "Siguiente": "Next",
   "Crear proyecto": "Create project",
   "Carpeta vacía o proyecto de MateIDE…": "Empty folder or MateIDE project…",
+  "El proyecto ya tiene los agentes. Faltan las skills /mate-start y /mate-resume y el hook.": "The project already has the agents. The /mate-start and /mate-resume skills and the hook are missing.",
   "Catálogo nativo de MateIDE": "MateIDE native catalog",
   "Aplicar un preset…": "Apply a preset…",
   "Proyecto creado con MateIDE: podés activar o desactivar los especialistas.": "Project created with MateIDE: you can enable or disable the specialists.",
