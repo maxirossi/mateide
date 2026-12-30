@@ -138,8 +138,10 @@ await test("native loop state: start, delegations, quota pause, no new delegatio
   assert.match(refused.stderr, /ANTHROPIC_API_KEY/);
   assert.doesNotMatch(refused.stderr, /secret-value/);
 
-  assert.equal(hook({ hook_event_name: "UserPromptSubmit", prompt: "/mate-start build notes" }).status, 0);
-  writeFileSync(join(root, ".mateide", "native", "plan.md"), "- [x] one\n- [ ] two\n");
+  const started = hook({ hook_event_name: "UserPromptSubmit", prompt: "/mate-start build notes" });
+  assert.equal(started.status, 0);
+  const planFile = join(root, ".mateide", "runs", /run id: ([\w-]+)\./.exec(started.stdout)[1], "plan.md");
+  writeFileSync(planFile, "- [x] one\n- [ ] two\n");
   const delegation = { tool_name: "Agent", tool_use_id: "t1", tool_input: { subagent_type: "mate-developer", description: "two" } };
   hook({ hook_event_name: "PreToolUse", ...delegation });
   hook({ hook_event_name: "StopFailure", error: "rate_limit" });
@@ -148,7 +150,7 @@ await test("native loop state: start, delegations, quota pause, no new delegatio
   assert.equal(JSON.parse(denied.stdout).hookSpecificOutput.permissionDecision, "deny");
   hook({ hook_event_name: "UserPromptSubmit", session_id: "s2", prompt: "/mate-resume" });
   assert.equal(run().status, "running");
-  writeFileSync(join(root, ".mateide", "native", "plan.md"), "- [x] one\n- [x] two\n");
+  writeFileSync(planFile, "- [x] one\n- [x] two\n");
   hook({ hook_event_name: "Stop", session_id: "s2" });
   assert.equal(run().status, "finished");
 });

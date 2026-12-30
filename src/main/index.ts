@@ -29,6 +29,7 @@ import { buildHandoff } from "./handoff";
 import { matchSessions } from "./matchSessions";
 import { nativeSupported, showNative } from "./notify";
 import { registerLifecycle } from "./lifecycle";
+import { registerExecution } from "./execution";
 import { registerAudit } from "./audit";
 import { observer } from "./observe/instance";
 import { promptHistory } from "./prompts";
@@ -239,6 +240,7 @@ app.whenReady().then(async () => {
   });
   app.on("will-quit", lifecycle.stop);
   registerAudit(lifecycle.knows);
+  registerExecution(lifecycle.knows, lifecycle.analysis);
   registerAutonomous({ enabled: autonomousEnabled, openFolder: (dir) => openFolder(dir), onEvent: lifecycle.onEngineEvent });
   registerProviders();
   registerBilling();

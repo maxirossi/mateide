@@ -3,7 +3,7 @@
 import type { SessionAnalysis } from "./analyze.ts";
 
 export type WorkflowState =
-  | "CREATED" | "PLANNING" | "RUNNING" | "VALIDATING" | "CORRECTING" | "WAITING_PERMISSION" | "WAITING_USER" | "PAUSED_USAGE_LIMIT"
+  | "CREATED" | "PLANNING" | "RUNNING" | "VALIDATING" | "CORRECTING" | "WAITING_PERMISSION" | "WAITING_USER" | "PAUSED" | "PAUSED_USAGE_LIMIT"
   | "COMPLETED" | "COMPLETED_WITH_WARNINGS" | "FAILED" | "CANCELLED" | "INTERRUPTED" | "UNKNOWN";
 
 export const VALIDATION_INCOMPLETE = "FINISHED — VALIDATION INCOMPLETE";
@@ -69,6 +69,7 @@ export function evaluate(a: SessionAnalysis, plan: PlanProgress, native: NativeS
   const is = (state: WorkflowState, label: string = state, validation: Verdict | null = null): Evaluation => ({ state, label, validation });
   if (native?.status === "paused_usage_limit") return is("PAUSED_USAGE_LIMIT");
   if (native?.status === "cancelled") return is("CANCELLED");
+  if (native?.status === "paused") return is("PAUSED");
   const ended = native?.status === "interrupted";
   const stale = now - a.lastAt > STALE_MS;
   if (native?.waiting === "permission" && !ended) return is("WAITING_PERMISSION");

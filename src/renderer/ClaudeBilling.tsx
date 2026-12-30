@@ -41,7 +41,7 @@ export function BillingPanel({ cwd, billing }: { cwd: string; billing: ReturnTyp
   );
 }
 
-const STATUS = { running: () => t("en curso"), paused_usage_limit: () => "PAUSED_USAGE_LIMIT", interrupted: () => t("interrumpido"), finished: () => t("terminado") };
+const STATUS = { running: () => t("en curso"), paused_usage_limit: () => "PAUSED_USAGE_LIMIT", interrupted: () => t("interrumpido"), finished: () => t("terminado"), paused: () => t("en pausa"), cancelled: () => t("cancelado") };
 
 /** The main mode: an ordinary interactive Claude Code session with MateIDE's agents, skills and hook. */
 export function ClaudeNative({ workspace, billing }: { workspace: string; billing: ReturnType<typeof useBilling> }) {

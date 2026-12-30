@@ -553,6 +553,11 @@ export interface MateApi {
   projectCopyAgent(root: string, id: string, target: "mateide" | "claude"): Promise<{ ok: true; path: string } | { ok: false; error: string }>;
   /** Autonomous Mode (experimental). Every other ai* call is refused while it is disabled. */
   nativeState(cwd: string): Promise<import("./claudeNative/project.ts").NativeState>;
+  executionList(root: string): Promise<import("./execution/store.ts").RunSummary[]>;
+  executionSnapshot(root: string, key: string, sinceSeq: number): Promise<import("./execution/store.ts").Snapshot | null>;
+  executionPause(root: string, key: string): Promise<import("./execution/store.ts").ControlResult>;
+  executionCancelPause(root: string, key: string): Promise<import("./execution/store.ts").ControlResult>;
+  executionSavePlan(root: string, key: string, version: number, edits: import("./execution/model.ts").TaskEdit[], confirmReplace: boolean): Promise<import("./execution/store.ts").ControlResult>;
   nativeInstall(cwd: string): Promise<import("./claudeNative/project.ts").InstallResult>;
   billingStatus(cwd: string): Promise<import("./billing/claudeBillingPolicy.ts").BillingReport>;
   billingConfirm(cwd: string): Promise<import("./billing/claudeBillingPolicy.ts").BillingReport>;

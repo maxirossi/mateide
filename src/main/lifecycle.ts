@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { RunEvent } from "../autonomous/types.ts";
 import { engineNotice } from "../lifecycle/engineNotice.ts";
 import { evidenceZip } from "../lifecycle/evidence.ts";
+import { reconcile } from "../execution/store.ts";
 import { WorkflowLifecycleManager, type Notice } from "../lifecycle/manager.ts";
 import { fromApp } from "./autonomous";
 import { projectDir } from "./claude";
@@ -18,7 +19,7 @@ export interface LifecycleHost {
   windowFor: (dir: string) => BrowserWindow | null;
 }
 
-export function registerLifecycle(host: LifecycleHost): { onEngineEvent: (event: RunEvent, workspace: string) => void; stop: () => void; knows: (root: string) => boolean } {
+export function registerLifecycle(host: LifecycleHost): { onEngineEvent: (event: RunEvent, workspace: string) => void; stop: () => void; knows: (root: string) => boolean; analysis: WorkflowLifecycleManager["analysis"] } {
   let target: { root: string; workflow: string } | null = null;
   const open = (notice: Notice) => {
     target = { root: notice.root, workflow: notice.workflow };
@@ -37,6 +38,8 @@ export function registerLifecycle(host: LifecycleHost): { onEngineEvent: (event:
   const scan = () => {
     try {
       for (const root of host.openProjects()) watch(root);
+      // Also on start: a run whose process died while MateIDE was closed is closed here.
+      for (const root of manager.roots()) reconcile(root);
       manager.scan();
     } catch (err) {
       console.error("lifecycle:", err instanceof Error ? err.message : err);
@@ -83,6 +86,7 @@ export function registerLifecycle(host: LifecycleHost): { onEngineEvent: (event:
 
   return {
     knows: (root) => host.openProjects().includes(root) || manager.roots().includes(root),
+    analysis: (root, sessionId) => manager.analysis(root, sessionId),
     onEngineEvent: (event, workspace) => {
       const notice = engineNotice(event, workspace);
       if (notice) manager.send(notice);

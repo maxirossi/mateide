@@ -26,6 +26,7 @@ import type { NavTarget } from "../notify/types";
 import { AssistantView } from "./Assistant";
 import { DiagramsView } from "./Diagrams";
 import { AutonomousView } from "./Autonomous";
+import { ExecutionView, useActiveRuns } from "./Execution";
 import { newProject, NewProjectWizard, OPEN_NEW_PROJECT_EVENT } from "./NewProject";
 import { DatabaseView } from "./Database";
 import { CatalogView } from "./Catalog";
@@ -47,10 +48,11 @@ import { LangButton } from "./LangButton";
 import { ThemeButton } from "./ThemeButton";
 import { ToastHost, pushToast } from "./Toasts";
 
-type Section = "files" | "git" | "github" | "notes" | "agents" | "live" | "flows" | "assistant" | "diagrams" | "database" | "memory" | "catalog" | "health" | "mission" | "decisions" | "workspaces" | "usage" | "prompts" | "autonomous";
+type Section = "files" | "git" | "github" | "notes" | "agents" | "live" | "flows" | "assistant" | "diagrams" | "database" | "memory" | "catalog" | "health" | "mission" | "decisions" | "workspaces" | "usage" | "prompts" | "autonomous" | "execution";
 
 const NAV: { id: Section; label: string; icon: LucideIcon }[] = [
   { id: "mission", label: "Mission Control", icon: NAV_ICONS.mission },
+  { id: "execution", label: "Ejecución", icon: NAV_ICONS.execution },
   { id: "decisions", label: "Decision Center", icon: NAV_ICONS.decisions },
   { id: "files", label: "Archivos", icon: NAV_ICONS.files },
   { id: "git", label: "Git y ramas", icon: NAV_ICONS.git },
@@ -247,6 +249,7 @@ export function App() {
     return window.mate.onLifecycleOpen(show);
   }, []);
   const agentRuns = runningCount(observed.sessions);
+  const activeRuns = useActiveRuns(snapRoot);
   const needing = sessionsNeedingAttention(observed.sessions).length;
 
   const apply = (r: LoadResult | null) => {
@@ -531,6 +534,7 @@ export function App() {
               <button data-section={n.id} className={n.id === section ? "active" : ""} onClick={() => setSection(n.id)} title={t(n.label)}>
                 <span className="nav-icon"><Icon icon={n.icon} /></span>
                 <span className="nav-label">{t(n.label)}</span>
+                {n.id === "execution" && activeRuns > 0 && <span className="soon nav-count" title={t("Corridas en curso")}>{activeRuns}</span>}
                 {n.id === "live" && agentRuns > 0 && <span className="soon nav-count" title={t("Agentes corriendo en paralelo")}>{agentRuns}</span>}
                 {n.id === "mission" && needing > 0 && <span className="soon nav-count nav-attn" title={t("Sesiones que esperan una decisión o respuesta tuya (las inferidas del texto cuentan como posibles)")}>{needing}</span>}
                 {n.id === "github" && attention > 0 && <span className="soon nav-count" title={t("PRs aprobados para mergear y revisiones pedidas")}>{attention}</span>}
@@ -591,6 +595,7 @@ export function App() {
         {snapshot && sync && <SyncNote sync={sync} onDismiss={() => setSync(null)} />}
         <div className="sections" style={{ display: termMax && termOpen ? "none" : undefined }}>
           {autonomous && section === "autonomous" && <AutonomousView projectRoot={snapshot?.root ?? null} focus={workflowFocus} onOpenFlow={openFlow} onOpenProject={(repo) => void open(repo, null)} />}
+          {snapshot && section === "execution" && <ExecutionView key={snapshot.root} root={snapshot.root} onOpenClaude={(command) => openInTerminal(command, "Claude Code")} />}
           {snapshot && section === "files" && <FilesView key={viewKey} root={snapshot.root} branch={ref} />}
           {snapshot && section === "git" && <GitView key={viewKey} root={snapshot.root} status={status} onPick={setPending} onSync={() => switchTo(snapshot.root, branch)} />}
           {section === "github" && <GithubView state={gh} onRefresh={() => window.mate.githubRefresh().then(setGh)} onTerminal={openInTerminal} />}

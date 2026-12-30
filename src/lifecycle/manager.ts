@@ -71,18 +71,27 @@ const read = (file: string): string => {
 };
 
 /** What the hook recorded for a session. */
-export function nativeSignal(root: string, sessionId: string): (NativeSignal & { runId: string | null; updatedAt: number; savedPlan: string | null }) | null {
+export function nativeSignal(root: string, sessionId: string): (NativeSignal & { runId: string | null; updatedAt: number; savedPlan: string }) | null {
   const file = join(root, ".mateide", "native", "state.sqlite");
   if (!existsSync(file)) return null;
   let db: DatabaseSync | null = null;
   try {
     db = new DatabaseSync(file, { readOnly: true });
-    const r = db.prepare("SELECT * FROM runs WHERE session_id = ? ORDER BY id DESC LIMIT 1").get(sessionId) as Record<string, unknown> | undefined;
+    let r = db.prepare("SELECT * FROM runs WHERE session_id = ? ORDER BY id DESC LIMIT 1").get(sessionId) as Record<string, unknown> | undefined;
+    if (!r) {
+      // A session whose run was resumed elsewhere is still linked to it.
+      try {
+        r = db.prepare("SELECT r.* FROM runs r JOIN run_sessions s ON s.run_key = r.run_key WHERE s.session_id = ? ORDER BY r.id DESC LIMIT 1").get(sessionId) as Record<string, unknown> | undefined;
+      } catch {
+        /* a database from an earlier hook has no links */
+      }
+    }
     if (!r) return null;
     const str = (v: unknown) => (typeof v === "string" && v ? v : null);
-    // plan.md belongs to the latest run: an older one is judged by the copy the hook saved while it ran.
-    const newer = db.prepare("SELECT 1 FROM runs WHERE id > ? AND session_id != ?").get(Number(r.id), sessionId);
-    return { status: String(r.status), reason: str(r.reason), waiting: str(r.waiting) as NativeSignal["waiting"], savedPlan: newer ? String(r.plan ?? "") : null, runId: str(r.run_key), updatedAt: Date.parse(String(r.updated_at)) || 0 };
+    const runId = str(r.run_key);
+    // The run's own plan, or the copy the hook saved. Never the folder's shared plan.md: it may be another session's.
+    const own = runId && /^[\w-]{1,80}$/.test(runId) ? read(join(root, ".mateide", "runs", runId, "plan.md")) : "";
+    return { status: String(r.status), reason: str(r.reason), waiting: str(r.waiting) as NativeSignal["waiting"], savedPlan: own || String(r.plan ?? ""), runId, updatedAt: Date.parse(String(r.updated_at)) || 0 };
   } catch {
     return null;
   } finally {
@@ -101,8 +110,9 @@ function resultOf(root: string, runId: string | null): ResultClaim | null {
 
 export function describe(root: string, a: SessionAnalysis, now: number): Workflow {
   const native = nativeSignal(root, a.sessionId);
-  const planFile = join(root, ".mateide", "native", "plan.md");
-  const plan = planProgress(native?.savedPlan ?? read(planFile));
+  // plan.md of the folder is only read where no hook ever recorded runs.
+  const shared = existsSync(join(root, ".mateide", "native", "state.sqlite")) ? "" : read(join(root, ".mateide", "native", "plan.md"));
+  const plan = planProgress(native?.savedPlan ?? shared);
   const result = resultOf(root, native?.runId ?? null);
   const e = evaluate(a, plan, native, result, now);
   const tests = latestTests(a);

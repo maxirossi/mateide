@@ -226,7 +226,7 @@ await t("hook: ids, background agents, a second start and waiting are recorded",
   send({ hook_event_name: "PreToolUse", tool_use_id: "t0", tool_input: { subagent_type: "mate-database" } });
   const out = send({ hook_event_name: "UserPromptSubmit", prompt: "/mate-start build it" });
   assert.match(out, /MateIDE run id: [\w-]+\./);
-  writeFileSync(join(root, ".mateide", "native", "plan.md"), "- [x] a\n");
+  writeFileSync(join(root, ".mateide", "runs", /run id: ([\w-]+)\./.exec(out)[1], "plan.md"), "- [x] a\n");
   send({ hook_event_name: "PreToolUse", tool_use_id: "t1", tool_input: { subagent_type: "mate-backend" } });
   send({ hook_event_name: "PreToolUse", tool_use_id: "t1", tool_input: { subagent_type: "mate-backend" } }); // a hook delivered twice
   send({ hook_event_name: "PostToolUse", tool_use_id: "t1", tool_response: { status: "async_launched", agentId: "ag1" } });

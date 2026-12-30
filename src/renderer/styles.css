@@ -1299,3 +1299,26 @@ nav { overflow-x: hidden; }
 .provider-card td { padding: 1px 8px 1px 0; }
 
 .auto-row button:disabled { opacity: .5; cursor: default; }
+
+/* Execution view */
+.ex-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ex-head > div:first-child { margin-right: auto; min-width: 0; overflow-wrap: anywhere; }
+.ex-head select { max-width: 100%; }
+.ex-running { color: var(--ok); }
+.ex-pause_requested, .ex-paused, .ex-paused_usage_limit, .ex-warn { color: var(--wip); }
+.ex-interrupted { color: var(--err); }
+.ex-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.ex-metric { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ex-metric strong { font-family: var(--mono); font-size: 16px; }
+.ex-bar { width: 100%; height: 8px; margin: 10px 0 4px; accent-color: var(--accent); }
+.ex-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.ex-tabs button { background: transparent; border-radius: 0; border-bottom: 2px solid transparent; }
+.ex-tabs button.active { border-bottom-color: var(--accent-bg); }
+.ex-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 12px; }
+.ex-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.ex-row > div { min-width: 0; }
+.ex-task { flex: 1; min-width: 0; }
+.ex-events { max-height: 420px; overflow: auto; }
+.ex-events li { display: flex; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.ex-events li > div { min-width: 0; }
+@media (max-width: 800px) { .ex-grid { grid-template-columns: 1fr; } }

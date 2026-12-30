@@ -22,7 +22,8 @@ const HOOK = 'node "${CLAUDE_PROJECT_DIR}/.claude/hooks/mate-hook.mjs"';
 const EVENTS: [string, string | null][] = [["UserPromptSubmit", null], ["PreToolUse", "Agent|Task"], ["PostToolUse", "Agent|Task"], ["Stop", null], ["StopFailure", null], ["SessionEnd", null], ["SubagentStop", null], ["Notification", null]];
 
 /** Earlier versions of MateIDE's own files: a copy nobody edited is brought up to date, anything else is left alone. */
-const OUTDATED = new Set(["8e6eb61fec4cc1c2c322ff8d336ab448dd87abc96cd7ffa26dd51181fab54ede", "969aef900e4869406fe9bfd34ac3eb8a7fc3d212ff6f4f6c921db796f44a7f6e"]);
+const OUTDATED = new Set(["8e6eb61fec4cc1c2c322ff8d336ab448dd87abc96cd7ffa26dd51181fab54ede", "969aef900e4869406fe9bfd34ac3eb8a7fc3d212ff6f4f6c921db796f44a7f6e",
+  "7c940f631da385f5f9914a29b96bf0baaf5a847fced4a93553e68c5eee293788", "74d5e0b8ba967712b10505dbd2f0f3b3ccec87ab174f40c1ad087da54052ce0a", "4c7a2f918370549aee7ae6ef0c24e844cdf3ed3c0009ff0c525d857045ead515"]);
 
 export type InstallResult = { ok: true; created: string[]; kept: string[] } | { ok: false; error: string };
 
@@ -75,7 +76,7 @@ export function installNative(root: string, templates: string): InstallResult {
 }
 
 export interface NativeRun {
-  id: number; requirement: string; status: "running" | "paused_usage_limit" | "interrupted" | "finished"; reason: string | null;
+  id: number; requirement: string; status: "running" | "paused" | "paused_usage_limit" | "interrupted" | "cancelled" | "finished"; reason: string | null;
   lastAgent: string | null; updatedAt: string; done: number; total: number; delegations: number;
 }
 /** `agents`: the project already has MateIDE's agent profiles, even if the skills and the hook are missing. */

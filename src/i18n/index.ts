@@ -7,10 +7,11 @@ import work from "./en/work.ts";
 import tools from "./en/tools.ts";
 import backend from "./en/backend.ts";
 import autonomous from "./en/autonomous.ts";
+import execution from "./en/execution.ts";
 
 export type Lang = "es" | "en";
 
-const EN: Record<string, string> = { ...shell, ...panels, ...work, ...tools, ...backend, ...autonomous };
+const EN: Record<string, string> = { ...shell, ...panels, ...work, ...tools, ...backend, ...autonomous, ...execution };
 const listeners = new Set<() => void>();
 let lang: Lang = "es";
 
