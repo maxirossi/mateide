@@ -3,6 +3,8 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { pauseBlockers, type Blocker } from "../../resources/claude-native/mate-state.mjs";
+import { hookCoverage, type HookCoverage } from "../claudeNative/project.ts";
 import { redact } from "../decisions/redact.ts";
 import type { SessionAnalysis } from "../lifecycle/analyze.ts";
 import { parseResult, validate } from "../lifecycle/state.ts";
@@ -16,12 +18,18 @@ export interface RunSummary { key: string; requirement: string; status: RunStatu
 export interface AgentRow { id: string; agent: string; task: string; status: string; startedAt: number; endedAt: number | null }
 export interface PlanVersion { version: number; author: string; at: number; changes: PlanChange[] }
 export type Unavailable = "old_hook" | "ambiguous" | "not_running" | "not_paused" | "no_plan";
+export interface Activation { id: string; tool: string; agent: string | null; recipient: "subagent" | "broadcast" | "other" | "ambiguous"; admission: string; activity: string; requestedAt: number | null; endedAt: number | null; endSource: string | null; outcome: string | null }
+/** `observed` is a fact about this run; `configured` is only about the files in the project. */
+export interface Coverage { state: "observed" | "configured" | "unknown"; setup: HookCoverage; ambiguousRecipient: boolean; errors: number }
 
 export interface Snapshot {
   run: RunSummary & { reason: string | null; waiting: string | null; provider: string; sessions: string[] };
   controls: { pause: Unavailable | null; cancelPause: boolean; resume: boolean; edit: Unavailable | null };
   plan: { version: number; tasks: (PlanTask & { started: boolean })[]; criteria: Criterion[]; history: PlanVersion[] } | null;
   agents: AgentRow[];
+  activations: Activation[];
+  coverage: Coverage;
+  pauseBlockers: Blocker[];
   events: ExecEvent[];
   lastSeq: number;
   metrics: {
@@ -128,6 +136,9 @@ export function snapshot(root: string, key: string, sinceSeq: number, analysisOf
     const links = (current ? db.prepare("SELECT session_id, at FROM run_sessions WHERE run_key = ? ORDER BY at").all(key) : []) as Row[];
     const sessions = links.length ? links.map((l) => String(l.session_id)) : [String(r.session_id)].filter(Boolean);
     const delegations = db.prepare("SELECT * FROM delegations WHERE run_id = ? ORDER BY started_at").all(Number(r.id)) as Row[];
+    const tracked = Number(r.protocol) >= 2;
+    const operations = (tracked ? db.prepare("SELECT * FROM operations WHERE run_id = ? ORDER BY requested_at").all(Number(r.id)) : []) as Row[];
+    const reactivated = new Set(operations.filter((o) => o.activity === "open").map((o) => String(o.delegation_id)));
 
     // What this run did in each linked session. A session can hold several runs, so only its own stretch counts.
     const over = info.status === "finished" || info.status === "cancelled";
@@ -174,7 +185,8 @@ export function snapshot(root: string, key: string, sinceSeq: number, analysisOf
 
     const done = parsed?.tasks.filter((t) => t.done).length ?? 0;
     const total = parsed?.tasks.length || null;
-    const running = delegations.filter((d) => d.status === "running");
+    const running = delegations.filter((d) => d.status === "running" || reactivated.has(String(d.id)));
+    const setup = hookCoverage(root);
     const agentsSeen = analyses.flatMap((a) => a.agents);
     const tested = analyses.flatMap((a) => a.tests);
     // A correction counts once it is verified: a writer sent after a review answered, finished, with tests passing afterwards.
@@ -193,7 +205,7 @@ export function snapshot(root: string, key: string, sinceSeq: number, analysisOf
     if (result && (result.status !== "completed" || result.pendingIssues.length) && closedBy !== "mateide") missing.push("el resultado declara pendientes");
 
     const controls = {
-      pause: (!current || info.ambiguous ? (info.ambiguous && current ? "ambiguous" : "old_hook") : info.status === "running" ? null : "not_running") as Unavailable | null,
+      pause: (!current ? "old_hook" : info.ambiguous ? "ambiguous" : info.status !== "running" ? "not_running" : !tracked || setup !== "current" ? "old_hook" : null) as Unavailable | null,
       cancelPause: info.status === "pause_requested",
       resume: current && (info.status === "paused" || info.status === "paused_usage_limit" || info.status === "interrupted"),
       edit: (!current ? "old_hook" : info.ambiguous ? "ambiguous" : info.status !== "paused" ? "not_paused" : !total ? "no_plan" : null) as Unavailable | null,
@@ -208,10 +220,23 @@ export function snapshot(root: string, key: string, sinceSeq: number, analysisOf
         criteria: parsed.criteria.map((c) => ({ ...c, text: redact(c.text) })),
         history: history.map((h) => ({ version: Number(h.version), author: String(h.author), at: ms(h.at), changes: h.changes ? (JSON.parse(String(h.changes)) as PlanChange[]) : [] })),
       },
-      agents: delegations.map((d) => ({
-        id: String(d.id), agent: String(d.agent), task: redact(String(d.task)),
-        status: d.status === "running" && (silent || alive === "gone") ? "unknown" : String(d.status), startedAt: ms(d.started_at), endedAt: d.ended_at ? ms(d.ended_at) : null,
+      agents: delegations.map((d) => {
+        const working = d.status === "running" || reactivated.has(String(d.id));
+        return {
+          id: String(d.id), agent: String(d.agent), task: redact(String(d.task)),
+          status: working && (silent || alive === "gone") ? "unknown" : working ? "running" : String(d.status), startedAt: ms(d.started_at), endedAt: !working && d.ended_at ? ms(d.ended_at) : null,
+        };
+      }),
+      activations: operations.map((o) => ({
+        id: String(o.tool_use_id), tool: String(o.tool), agent: str(delegations.find((d) => d.id === o.delegation_id)?.agent), recipient: String(o.recipient_kind) as Activation["recipient"],
+        admission: String(o.admission), activity: String(o.activity), requestedAt: o.requested_at ? ms(o.requested_at) : null, endedAt: o.ended_at ? ms(o.ended_at) : null, endSource: str(o.end_source), outcome: str(o.outcome),
       })),
+      coverage: {
+        state: tracked ? "observed" : setup === "current" ? "configured" : "unknown", setup,
+        ambiguousRecipient: operations.some((o) => o.recipient_kind === "ambiguous" && o.admission !== "REJECTED" && o.admission !== "DENIED"),
+        errors: (readText(join(root, ".mateide", "native", "hook-errors.log"))?.split("\n") ?? []).filter((l) => l && ms((/"at":"([^"]+)"/.exec(l) ?? [])[1]) >= info.startedAt).length,
+      },
+      pauseBlockers: tracked && info.status === "pause_requested" ? pauseBlockers(db, r) : [],
       events: [...recorded.filter((e) => e.seq > sinceSeq), ...tests],
       lastSeq: recorded.at(-1)?.seq ?? 0,
       metrics: {
@@ -235,25 +260,31 @@ export function snapshot(root: string, key: string, sinceSeq: number, analysisOf
 
 export type ControlResult = { ok: true } | { ok: false; error: "unavailable" | "conflict" | "started" | "approved" | "invalid" | "unknown"; id?: string };
 
-/** The latest turn has ended and nothing is running: a pause can be confirmed right away. */
-const idle = (db: DatabaseSync, r: Row) => {
-  if (db.prepare("SELECT 1 FROM delegations WHERE run_id = ? AND status = 'running'").get(Number(r.id))) return false;
-  const last = db.prepare("SELECT type FROM events WHERE run_key = ? AND type IN ('run.started','run.resumed','turn.started','turn.ended','delegation.started') ORDER BY seq DESC LIMIT 1").get(String(r.run_key)) as Row | undefined;
-  return last?.type === "turn.ended";
-};
-
 export function requestPause(root: string, key: string, now = Date.now()): ControlResult {
+  // A hook that does not hear messages cannot hold them, so no pause is offered with it.
+  if (hookCoverage(root) !== "current") return { ok: false, error: "unavailable" };
   return open(root, true, (db, current): ControlResult => {
-    const r = find(db, key);
-    if (!current || !r || !r.isolated || r.status !== "running") return { ok: false, error: "unavailable" };
-    const at = new Date(now).toISOString();
-    db.prepare("UPDATE runs SET pause_requested_at = COALESCE(pause_requested_at, ?), updated_at = ? WHERE id = ?").run(at, at, Number(r.id));
-    insertEvent(db, key, "pause.requested", now, String(r.pause_requested_at ?? at));
-    if (idle(db, r)) {
-      db.prepare("UPDATE runs SET status = 'paused', paused_at = ? WHERE id = ?").run(at, Number(r.id));
-      insertEvent(db, key, "run.paused", now, String(r.pause_requested_at ?? at));
+    // The request and the check are one step: a hook cannot reserve a call in between.
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const r = find(db, key);
+      if (!current || !r || !r.isolated || r.status !== "running" || !(Number(r.protocol) >= 2)) {
+        db.exec("COMMIT");
+        return { ok: false, error: "unavailable" };
+      }
+      const at = new Date(now).toISOString();
+      db.prepare("UPDATE runs SET pause_requested_at = COALESCE(pause_requested_at, ?), updated_at = ? WHERE id = ?").run(at, at, Number(r.id));
+      insertEvent(db, key, "pause.requested", now, String(r.pause_requested_at ?? at));
+      if (!pauseBlockers(db, r).length) {
+        db.prepare("UPDATE runs SET status = 'paused', paused_at = ? WHERE id = ?").run(at, Number(r.id));
+        insertEvent(db, key, "run.paused", now, String(r.pause_requested_at ?? at));
+      }
+      db.exec("COMMIT");
+      return { ok: true };
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
     }
-    return { ok: true };
   }) ?? { ok: false, error: "unavailable" };
 }
 
@@ -314,6 +345,9 @@ export function reconcile(root: string, now = Date.now()): string[] {
     const why = "Interrupted: the Claude Code process is no longer running.";
     db.prepare("UPDATE runs SET status = 'interrupted', reason = 'process gone', updated_at = ? WHERE id = ? AND status = 'running'").run(at, Number(r.id));
     db.prepare("UPDATE delegations SET status = 'interrupted', ended_at = ? WHERE run_id = ? AND status = 'running'").run(at, Number(r.id));
+    if (Number(r.protocol) >= 2) {
+      db.prepare("UPDATE operations SET ended_at = ?, end_source = 'process_gone', activity = CASE activity WHEN 'open' THEN 'ended' ELSE activity END, admission = CASE admission WHEN 'PENDING' THEN 'UNKNOWN' ELSE admission END WHERE run_id = ? AND ended_at IS NULL").run(at, Number(r.id));
+    }
     insertEvent(db, key, "run.interrupted", now, `gone:${r.pid}:${r.pid_start}`, "process gone");
     const dir = runDir(root, key);
     if (dir) {

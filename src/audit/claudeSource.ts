@@ -106,8 +106,8 @@ export function collectClaude(root: string, sessionId: string, dir: string, note
   const w = describe(root, a, now);
   const screenshots: AuditData["screenshots"] = [];
   const firstReviewEnd = Math.min(...a.agents.filter((x) => REVIEW.test(x.type) && x.spans.length).map((x) => x.spans[0][1]), Infinity);
-  const messagesTo = new Map<string, { at: number; text: string }[]>();
-  for (const o of main) for (const b of Array.isArray(o.message?.content) ? o.message.content : []) if (b?.type === "tool_use" && b.name === "SendMessage") messagesTo.set(String(b.input?.to), [...(messagesTo.get(String(b.input?.to)) ?? []), { at: time(o), text: String(b.input?.message ?? "") }]);
+  // By the id of the call, so a message that was denied, refused or queued never shifts the ones after it.
+  const sent = new Map(a.messages.map((m) => [m.id, m.text]));
   const reports: { at: number; from: string; text: string }[] = [];
   for (const o of main) {
     const body = o.type === "user" ? text(o.message?.content) : "";
@@ -135,8 +135,8 @@ export function collectClaude(root: string, sessionId: string, dir: string, note
       const report = [...reports].reverse().find((r) => r.from === run.id && r.at >= from && r.at < to)?.text ?? (k === 0 ? run.report : "");
       return {
         id: `${run.type}/invocation-${String(n).padStart(3, "0")}`, agent: run.type, n, agentId: run.id, model: responsesOf(lines, { sidechain: true })[0]?.model ?? null, phase,
-        objective: run.description, instruction: k === 0 ? run.prompt : (messagesTo.get(String(run.id))?.[k - 1]?.text ?? ""), report, systemPrompt: profile || null,
-        status: run.status === "open" ? "UNKNOWN" : run.status.toUpperCase(), startedAt: span[0], endedAt: run.spans.length ? span[1] : null, activeMs: run.spans.length ? span[1] - span[0] : 0,
+        trigger: run.triggers[k] ?? (k === 0 ? run.toolUseId : null), objective: run.description, instruction: k === 0 ? run.prompt : (sent.get(run.triggers[k]) ?? ""), report, systemPrompt: profile || null,
+        status: run.denied ? "DENIED" : run.status === "open" ? "UNKNOWN" : run.status.toUpperCase(), startedAt: span[0], endedAt: run.spans.length ? span[1] : null, activeMs: run.spans.length ? span[1] - span[0] : 0,
         tokens, tools: {}, filesRead: [], filesWritten: [], testRuns: [], errors: 0,
       };
     });
@@ -240,6 +240,7 @@ export function collectClaude(root: string, sessionId: string, dir: string, note
       { at: i.startedAt, actor: "coordinator", type: "delegation", summary: `→ ${i.id}: ${i.objective}`, confidence: "VERIFIED" as const, phase: i.phase },
       ...(i.endedAt ? [{ at: i.endedAt, actor: i.id, type: i.status === "CANCELLED" ? "stopped" : "handback", summary: `${i.status}: ${oneLine(i.report, 200) || i.objective}`, confidence: "VERIFIED" as const, phase: i.phase }] : []),
     ]),
+    ...a.messages.filter((m) => m.admission !== "RESUMED").map((m) => ({ at: m.at, actor: "coordinator", type: "message_without_activation", summary: `SendMessage ${m.admission}`, confidence: "VERIFIED" as const })),
     ...toolList.filter((u) => u.tool === "Write" || u.tool === "Edit" || u.failed).map((u) => ({ at: u.at, actor: u.invocation ?? "coordinator", type: u.failed ? "error" : "file", summary: `${u.tool} ${u.target}`, confidence: "VERIFIED" as const })),
     ...a.tests.map((t) => ({ at: t.at, actor: t.by, type: "test", summary: `${t.runner} ${t.passed}/${t.total}`, confidence: "VERIFIED" as const })),
   ].sort((p, q) => p.at - q.at);

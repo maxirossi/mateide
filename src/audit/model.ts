@@ -7,6 +7,8 @@ export type Phase = "planning" | "development" | "testing" | "documentation" | "
 
 export interface Invocation {
   id: string; agent: string; n: number; agentId: string | null; model: string | null; phase: Phase;
+  /** The Agent or SendMessage call that started it. */
+  trigger?: string | null;
   objective: string; instruction: string; report: string; systemPrompt: string | null; status: string;
   startedAt: number; endedAt: number | null; activeMs: number; tokens: TokenBuckets;
   tools: Record<string, number>; filesRead: string[]; filesWritten: string[]; testRuns: string[]; errors: number;

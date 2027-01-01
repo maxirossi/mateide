@@ -3,6 +3,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { addBuckets, emptyBuckets, responsesOf } from "../main/usage.ts";
+import { classifySend, type Admission } from "../../resources/claude-native/mate-state.mjs";
 import type { TokenBuckets } from "../shared.ts";
 
 type Json = Record<string, any>;
@@ -13,8 +14,13 @@ export interface AgentRun {
   status: AgentStatus; startedAt: number; endedAt: number | null;
   /** Time it was working: from each launch or message to the notification that answered it. */
   activeMs: number; spans: [number, number][];
+  /** The call that started each span: the Agent launch, then one SendMessage per reactivation. */
+  triggers: string[];
+  denied?: boolean;
   tokens: TokenBuckets; tools: Record<string, number>; files: string[];
 }
+/** A SendMessage as the transcript tells it. `text` is used by the local audit report and is not stored anywhere else. */
+export interface SentMessage { id: string; at: number; text: string; admission: Admission }
 export interface TestRun { at: number; runner: "unittest" | "node"; total: number; passed: number; by: string }
 export interface Command { at: number; name: string; args: string }
 export interface ToolCall { at: number; by: string; tool: string; target: string; failed: boolean }
@@ -30,6 +36,7 @@ export interface SessionAnalysis {
   turnOpen: boolean;
   turns: number;
   agents: AgentRun[];
+  messages: SentMessage[];
   own: TokenBuckets;
   total: TokenBuckets;
   toolCalls: ToolCall[];
@@ -105,6 +112,9 @@ export function analyzeSession(dir: string, sessionId: string): SessionAnalysis 
   const byTask = new Map<string, AgentRun>();
   const since = new Map<AgentRun, number>();
   const answered = new Set<string>();
+  const sends = new Map<string, SentMessage & { to: string; ran: boolean }>();
+  /** The call each open activation came from. */
+  const current = new Map<AgentRun, string>();
   let humanPrompts = 0;
   let denials = 0;
   let turns = 0;
@@ -114,8 +124,9 @@ export function analyzeSession(dir: string, sessionId: string): SessionAnalysis 
   let lastAt = 0;
   let model: string | null = null;
 
-  const begin = (a: AgentRun, at: number) => {
+  const begin = (a: AgentRun, at: number, trigger: string) => {
     since.set(a, at);
+    current.set(a, trigger);
     a.status = "open";
     a.endedAt = null;
   };
@@ -123,6 +134,7 @@ export function analyzeSession(dir: string, sessionId: string): SessionAnalysis 
     const from = since.get(a);
     if (from !== undefined) {
       a.spans.push([from, at]);
+      a.triggers.push(current.get(a) ?? a.toolUseId);
       a.activeMs += Math.max(0, at - from);
       since.delete(a);
     }
@@ -132,7 +144,17 @@ export function analyzeSession(dir: string, sessionId: string): SessionAnalysis 
   const notice = (body: string, at: number) => {
     const id = tag(body, "task-id");
     const status = tag(body, "status");
+    const call = tag(body, "tool-use-id");
     const a = byTask.get(id);
+    // The id of the call says which activation ended. A notice about another one closes nothing.
+    const send = sends.get(call);
+    if (a && send && !send.ran && send.admission !== "DENIED" && send.admission !== "REJECTED") {
+      // Proof after the fact that this message did start the agent.
+      send.ran = true;
+      send.admission = "RESUMED";
+      begin(a, send.at, call);
+    }
+    if (a && call && (sends.has(call) || call === a.toolUseId) && current.get(a) !== call) return;
     // The same notification is recorded both queued and delivered.
     if (!a || !status || answered.has(`${id}:${a.spans.length}:${a.status}`) || a.status !== "open") return;
     answered.add(`${id}:${a.spans.length}:${a.status}`);
@@ -148,7 +170,7 @@ export function analyzeSession(dir: string, sessionId: string): SessionAnalysis 
     if (o.type === "system" && (o.subtype === "stop_hook_summary" || o.subtype === "turn_duration")) {
       if (turnOpen) turns++;
       turnOpen = false;
-    } else if (o.type === "attachment" && o.attachment?.type === "queued_command") {
+    } else if (o.type === "attachment" && o.attachment?.type === "queued_command" && (o.attachment.commandMode ?? "task-notification") === "task-notification") {
       const body = String(o.attachment.prompt ?? "");
       if (body.includes("<task-notification>")) notice(body, at);
     } else if (o.type === "user") {
@@ -157,8 +179,19 @@ export function analyzeSession(dir: string, sessionId: string): SessionAnalysis 
         for (const b of content) {
           if (b?.type !== "tool_result") continue;
           if (b.is_error && /doesn't want to proceed|permission (to use|for this)|was denied/i.test(text(b.content))) denials++;
+          const send = sends.get(String(b.tool_use_id));
+          if (send && !send.ran) {
+            const answer = classifySend(b.is_error ? b.content : (o.toolUseResult ?? b.content), b.is_error === true);
+            send.admission = answer.admission;
+            const target = byTask.get(answer.agentId ?? send.to);
+            if (answer.admission === "RESUMED" && target) {
+              send.ran = true;
+              begin(target, send.at, send.id);
+            }
+          }
           const a = agents.get(String(b.tool_use_id));
           if (!a) continue;
+          if (b.is_error && classifySend(b.content, true).admission === "DENIED") a.denied = true;
           const r: Json = o.toolUseResult ?? {};
           if (r.agentId) {
             a.id = String(r.agentId);
@@ -173,7 +206,8 @@ export function analyzeSession(dir: string, sessionId: string): SessionAnalysis 
         continue;
       }
       const body = text(content);
-      if (body.includes("<task-notification>")) notice(body, at);
+      // The same tags typed by a person are theirs, not Claude Code's: they close nothing.
+      if (body.includes("<task-notification>") && o.origin?.kind !== "human") notice(body, at);
       const hand = /<agent-message from="(\w+)">/.exec(body);
       if (hand) {
         const a = byTask.get(hand[1]);
@@ -192,13 +226,12 @@ export function analyzeSession(dir: string, sessionId: string): SessionAnalysis 
         if ((b.name === "Agent" || b.name === "Task") && !agents.has(String(b.id))) {
           const a: AgentRun = {
             toolUseId: String(b.id), id: null, type: String(b.input?.subagent_type ?? "general-purpose"), description: String(b.input?.description ?? ""),
-            prompt: String(b.input?.prompt ?? ""), report: "", status: "open", startedAt: at, endedAt: null, activeMs: 0, spans: [], tokens: emptyBuckets(), tools: {}, files: [],
+            prompt: String(b.input?.prompt ?? ""), report: "", status: "open", startedAt: at, endedAt: null, activeMs: 0, spans: [], triggers: [], tokens: emptyBuckets(), tools: {}, files: [],
           };
           agents.set(a.toolUseId, a);
-          begin(a, at);
-        } else if (b.name === "SendMessage") {
-          const a = byTask.get(String(b.input?.to));
-          if (a) begin(a, at);
+          begin(a, at, a.toolUseId);
+        } else if (b.name === "SendMessage" && !sends.has(String(b.id))) {
+          sends.set(String(b.id), { id: String(b.id), at, to: String(b.input?.to), text: String(b.input?.message ?? ""), admission: "PENDING", ran: false });
         }
       }
     }
@@ -242,7 +275,7 @@ export function analyzeSession(dir: string, sessionId: string): SessionAnalysis 
     ...[...agents.values()].filter((a) => CODE_WRITERS.has(a.type) && a.status !== "cancelled").flatMap((a) => a.spans.map((s) => s[1])),
   ];
   return {
-    sessionId, model, startedAt, lastAt, commands, humanPrompts, denials, turnOpen, turns, agents: [...agents.values()], own, total,
+    sessionId, model, startedAt, lastAt, commands, humanPrompts, denials, turnOpen, turns, agents: [...agents.values()], messages: [...sends.values()].map(({ id, at, text, admission }) => ({ id, at, text, admission })), own, total,
     toolCalls: calls.sort((a, b) => a.at - b.at), tests: tests.sort((a, b) => a.at - b.at), lastCodeChangeAt: changes.reduce((m, x) => Math.max(m, x), 0), finalMessage,
   };
 }

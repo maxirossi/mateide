@@ -19,10 +19,16 @@ const agentFile = (id: string, description: string, prompt: string) =>
   `---\nname: ${id}\ndescription: ${JSON.stringify(description)}\ntools: ${TOOLS[id]}\n---\n\n${prompt.split("\n\nMateIDE rules.")[0]}\n\nReport what you changed and what you verified. Do not claim more than you ran.\n`;
 
 const HOOK = 'node "${CLAUDE_PROJECT_DIR}/.claude/hooks/mate-hook.mjs"';
-const EVENTS: [string, string | null][] = [["UserPromptSubmit", null], ["PreToolUse", "Agent|Task"], ["PostToolUse", "Agent|Task"], ["Stop", null], ["StopFailure", null], ["SessionEnd", null], ["SubagentStop", null], ["Notification", null]];
+/** The matcher of hooks older than protocol 2. They treat any tool they hear as a delegation, so they get no other. */
+const LEGACY_TOOLS = "Agent|Task";
+const TOOL_EVENTS = "Agent|Task|SendMessage";
+const LEGACY_EVENTS: [string, string | null][] = [["UserPromptSubmit", null], ["PreToolUse", LEGACY_TOOLS], ["PostToolUse", LEGACY_TOOLS], ["Stop", null], ["StopFailure", null], ["SessionEnd", null], ["SubagentStop", null], ["Notification", null]];
+const EVENTS: [string, string | null][] = [["UserPromptSubmit", null], ["PreToolUse", TOOL_EVENTS], ["PostToolUse", TOOL_EVENTS], ["PostToolUseFailure", TOOL_EVENTS], ["Stop", null], ["StopFailure", null], ["SessionEnd", null], ["SubagentStart", null], ["SubagentStop", null], ["Notification", null]];
+const HOOK_FILES = ["mate-state.mjs", "mate-hook.mjs"];
 
 /** Earlier versions of MateIDE's own files: a copy nobody edited is brought up to date, anything else is left alone. */
 const OUTDATED = new Set(["8e6eb61fec4cc1c2c322ff8d336ab448dd87abc96cd7ffa26dd51181fab54ede", "969aef900e4869406fe9bfd34ac3eb8a7fc3d212ff6f4f6c921db796f44a7f6e",
+  "fd1a45106036db71b5c70bc8be2a6b2e65a4c7375fe73f521d19ad835904bc81",
   "7c940f631da385f5f9914a29b96bf0baaf5a847fced4a93553e68c5eee293788", "74d5e0b8ba967712b10505dbd2f0f3b3ccec87ab174f40c1ad087da54052ce0a", "4c7a2f918370549aee7ae6ef0c24e844cdf3ed3c0009ff0c525d857045ead515"]);
 
 export type InstallResult = { ok: true; created: string[]; kept: string[] } | { ok: false; error: string };
@@ -57,14 +63,26 @@ export function installNative(root: string, templates: string): InstallResult {
   };
   for (const a of AGENTS) if (a.enabled && TOOLS[a.id]) put(`.claude/agents/${a.id}.md`, agentFile(a.id, a.description, a.systemPrompt));
   for (const skill of ["mate-start", "mate-resume"]) put(`.claude/skills/${skill}/SKILL.md`, readFileSync(join(templates, `${skill}.md`), "utf8"));
-  put(".claude/hooks/mate-hook.mjs", readFileSync(join(templates, "mate-hook.mjs"), "utf8"));
+  // The module first: the new hook imports it.
+  for (const file of HOOK_FILES) put(`.claude/hooks/${file}`, readFileSync(join(templates, file), "utf8"));
+  // Messages are only sent to a hook that knows them. One the person edited keeps what it had.
+  const current = HOOK_FILES.every((file) => readFileSync(join(base, ".claude", "hooks", file), "utf8") === readFileSync(join(templates, file), "utf8"));
 
   const hooks = (settings.hooks ??= {});
   let changed = false;
-  for (const [event, matcher] of EVENTS) {
+  for (const [event, matcher] of current ? EVENTS : LEGACY_EVENTS) {
     const groups = (hooks[event] ??= []);
-    if (groups.some((g) => g.hooks?.some((h) => h.command === HOOK))) continue;
-    groups.push({ ...(matcher && { matcher }), hooks: [{ type: "command", command: HOOK }] });
+    const group = groups.find((g) => g.hooks?.some((h) => h.command === HOOK));
+    if (group) {
+      // Only MateIDE's own earlier matcher is widened; a matcher the person wrote stays.
+      if (!current || !matcher || group.matcher !== LEGACY_TOOLS) continue;
+      if (group.hooks.length === 1) group.matcher = matcher;
+      else {
+        // Other commands share the group: they keep their matcher and ours moves to its own.
+        group.hooks = group.hooks.filter((h) => h.command !== HOOK);
+        groups.push({ matcher, hooks: [{ type: "command", command: HOOK }] });
+      }
+    } else groups.push({ ...(matcher && { matcher }), hooks: [{ type: "command", command: HOOK }] });
     changed = true;
   }
   if (changed) {
@@ -73,6 +91,31 @@ export function installNative(root: string, templates: string): InstallResult {
     created.push(".claude/settings.json (hooks)");
   }
   return { ok: true, created, kept };
+}
+
+export type HookCoverage = "current" | "outdated" | "disabled" | "none";
+
+/** Whether the project is set up so that every delegation and message reaches a hook of this protocol. Not that it did. */
+export function hookCoverage(root: string): HookCoverage {
+  const json = (path: string) => {
+    try {
+      return JSON.parse(readFileSync(join(root, path), "utf8")) as { disableAllHooks?: boolean; hooks?: Record<string, { matcher?: string; hooks?: { command?: string }[] }[]> };
+    } catch {
+      return null;
+    }
+  };
+  const settings = json(".claude/settings.json");
+  const mine = (event: string) => (settings?.hooks?.[event] ?? []).filter((g) => g.hooks?.some((h) => h.command === HOOK));
+  if (!mine("PreToolUse").length) return "none";
+  if (json(".claude/settings.local.json")?.disableAllHooks ?? settings?.disableAllHooks) return "disabled";
+  let source = "";
+  try {
+    source = readFileSync(join(root, ".claude", "hooks", "mate-hook.mjs"), "utf8");
+  } catch {
+    return "none";
+  }
+  const covers = ["PreToolUse", "PostToolUse"].every((event) => mine(event).some((g) => !g.matcher || g.matcher === "*" || g.matcher.split("|").includes("SendMessage")));
+  return covers && source.includes("MATEIDE_PROTOCOL = 2") && existsSync(join(root, ".claude", "hooks", "mate-state.mjs")) ? "current" : "outdated";
 }
 
 export interface NativeRun {

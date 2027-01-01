@@ -38,7 +38,19 @@ const WHY: Record<Unavailable, () => string> = {
   no_plan: () => t("Esta corrida no tiene plan."),
 };
 
+const BLOCKER: Record<Snapshot["pauseBlockers"][number], () => string> = {
+  agent_running: () => t("hay un agente trabajando"), call_pending: () => t("hay una llamada sin respuesta"), agent_reactivated: () => t("un mensaje puso a trabajar a un agente"),
+  message_unresolved: () => t("hay un mensaje encolado o sin confirmar"), turn_open: () => t("Claude todavía no cerró el turno"),
+};
+
+const COVERAGE: Record<Snapshot["coverage"]["state"], () => string> = {
+  observed: () => t("observado en esta corrida"), configured: () => t("configurado, todavía sin observar"), unknown: () => t("desconocida"),
+};
+
 const EVENT: Record<string, () => string> = {
+  "message.requested": () => t("Envió un mensaje"), "message.resumed": () => t("El mensaje puso a trabajar a un agente"), "message.queued": () => t("El mensaje quedó encolado"),
+  "message.rejected": () => t("El mensaje no se entregó"), "message.unknown": () => t("Mensaje sin resultado confirmado"), "message.denied": () => t("Mensaje rechazado por la pausa"),
+  "activation.observed": () => t("Un agente empezó a trabajar"), "receiver.stopped": () => t("Un agente se detuvo"),
   "run.started": () => t("Inició la corrida"), "run.resumed": () => t("Se reanudó la corrida"), "run.paused": () => t("Pausa confirmada"), "run.interrupted": () => t("Se interrumpió"),
   "run.usage_limit": () => t("Límite de uso del plan"), "run.finished": () => t("Se cerró la corrida"), "run.cancelled": () => t("Se canceló"), "run.waiting": () => t("Espera tu intervención"),
   "turn.started": () => t("Empezó un turno"), "turn.ended": () => t("Terminó un turno"), "delegation.started": () => t("Delegó"), "delegation.finished": () => t("Terminó su tarea"),
@@ -198,7 +210,10 @@ export function ExecutionView({ root, onOpenClaude }: { root: string; onOpenClau
       {run.ambiguous && <p className="small ex-warn">{t("Histórico ambiguo: el plan guardado puede ser de otra sesión de la misma carpeta.")}</p>}
       {controls.pause && controls.pause !== "not_running" && <p className="muted small">{t("Pausa no disponible: {why}", { why: WHY[controls.pause]() })}</p>}
       {controls.pause === "old_hook" && <Install root={root} />}
-      {run.status === "pause_requested" && <p className="small">{t("Se confirma cuando terminen los agentes en curso y Claude cierre el turno. No se aceptan delegaciones nuevas.")}</p>}
+      {run.status === "pause_requested" && <p className="small">{t("Pausa sin confirmar: {why}. No se aceptan delegaciones ni mensajes nuevos a los agentes de esta corrida.", { why: snap.pauseBlockers.map((b) => BLOCKER[b]()).join("; ") || t("se confirma al próximo cierre de turno") })}</p>}
+      <p className="muted small">{t("Cobertura del hook: {state}", { state: COVERAGE[snap.coverage.state]() })}{snap.coverage.setup === "disabled" ? ` · ${t("los hooks están deshabilitados en este proyecto")}` : ""}</p>
+      {snap.coverage.ambiguousRecipient && <p className="small ex-warn">{t("Hubo mensajes a destinos que no se pudieron identificar: la pausa no los cubre.")}</p>}
+      {snap.coverage.errors > 0 && <p className="small ex-warn">{t("El hook registró {n} errores en esta corrida: puede faltar información.", { n: snap.coverage.errors })}</p>}
       {life.silent && <p className="small ex-warn">{t("Sin actividad hace {age}. No se sabe si terminó o falló.", { age: age(now - (life.lastSignalAt ?? now)) })}</p>}
       {run.reason && <p className="muted small auto-wrap">{run.reason}</p>}
       {note && <p className="small" role="alert">{note}</p>}
