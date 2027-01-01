@@ -7,7 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { classifySend, notificationOf, pauseBlockers } from "./mate-state.mjs";
+import { classifySend, isControl, labelOf, notificationOf, parseRelations, pauseBlockers } from "./mate-state.mjs";
 
 export const MATEIDE_PROTOCOL = 2;
 const GATED = /^(Agent|Task|SendMessage)$/;
@@ -61,7 +61,9 @@ db.exec(`CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMEN
   CREATE TABLE IF NOT EXISTS operations (session_id TEXT NOT NULL, tool_use_id TEXT NOT NULL, run_id INTEGER NOT NULL, tool TEXT NOT NULL,
     caller TEXT, delegation_id TEXT, recipient TEXT, recipient_kind TEXT, admission TEXT NOT NULL, activity TEXT NOT NULL DEFAULT 'none',
     requested_at TEXT, answered_at TEXT, stopped_at TEXT, notified_at TEXT, ended_at TEXT, end_source TEXT, outcome TEXT,
-    PRIMARY KEY (session_id, tool_use_id));`);
+    PRIMARY KEY (session_id, tool_use_id));
+  CREATE TABLE IF NOT EXISTS decisions (id TEXT PRIMARY KEY, v INTEGER NOT NULL, run_id INTEGER NOT NULL, session_id TEXT NOT NULL, actor TEXT NOT NULL,
+    kind TEXT NOT NULL, object TEXT NOT NULL, result TEXT, reason TEXT, finding TEXT, at TEXT NOT NULL, origin TEXT NOT NULL);`);
 for (const column of ["runs ADD COLUMN waiting TEXT", "runs ADD COLUMN run_key TEXT", "delegations ADD COLUMN agent_id TEXT", "runs ADD COLUMN isolated INTEGER",
   "delegations ADD COLUMN agent_name TEXT", "runs ADD COLUMN protocol INTEGER", "runs ADD COLUMN pause_requested_at TEXT", "runs ADD COLUMN paused_at TEXT", "runs ADD COLUMN pid INTEGER", "runs ADD COLUMN pid_start TEXT", "runs ADD COLUMN branch TEXT"]) {
   try {
@@ -236,7 +238,10 @@ const applyTranscript = (run, { notices, results }) => {
 /** The main turn ended and Claude Code says which tasks still run in the background: everyone else is at rest. */
 const settleIdle = (run, running) => {
   for (const op of db.prepare("SELECT * FROM operations WHERE session_id = ? AND ended_at IS NULL").all(session)) {
-    const resting = op.admission === "PENDING" ? !running.has(op.caller) && !(op.recipient && running.has(op.recipient)) : op.recipient && !running.has(op.recipient);
+    // A message for an unknown one of the run's agents rests only when none of them is running.
+    const anyAgent = () => db.prepare("SELECT agent_id FROM delegations WHERE run_id = ? AND agent_id IS NOT NULL").all(run.id).some((d) => running.has(d.agent_id));
+    const resting = op.admission === "PENDING" ? !running.has(op.caller) && !(op.recipient && running.has(op.recipient))
+      : op.recipient ? !running.has(op.recipient) : op.tool === "SendMessage" && op.recipient_kind === "subagent" && !anyAgent();
     if (!resting) continue;
     closeOperations("session_id = ? AND tool_use_id = ?", [session, op.tool_use_id], "receiver_idle");
     if (op.tool !== "SendMessage") {
@@ -246,13 +251,42 @@ const settleIdle = (run, running) => {
   }
 };
 
-/** Who a message is for: an agent of this run, another place, everyone, or something that cannot be told. */
+/** What cannot be read back from the calls themselves: a policy answer and its reason, a tag, a declaration. First one wins. */
+const decide = (run, kind, id, { object, result = null, reason = null, finding = null, actor = "coordinator", origin = "hook" }) =>
+  db.prepare("INSERT OR IGNORE INTO decisions (id, v, run_id, session_id, actor, kind, object, result, reason, finding, at, origin) VALUES (?,1,?,?,?,?,?,?,?,?,?,?)")
+    .run(`${kind}:${id}`, run.id, session, actor, kind, object, result, reason, finding, now, origin);
+
+/** The orchestrator's declarations, from the file it writes in the run's folder. */
+const readRelations = (run) => {
+  // A run from before run folders has no file to read.
+  if (!run.run_key) return;
+  let text = "";
+  try {
+    text = readFileSync(join(runDir(run.run_key), "relations.jsonl"), "utf8");
+  } catch {
+    return;
+  }
+  for (const r of parseRelations(text).records) {
+    decide(run, r.type, `${run.run_key}:${r.finding}:${r.call}${r.result ? `:${r.result}` : ""}`, { object: r.call, result: r.result, finding: r.finding, origin: "declared" });
+  }
+};
+
+/**
+ * Who a message is for: an agent of this run, another place, everyone, or something that cannot be told. An exact id wins
+ * over any alias. An alias counts only if one agent launched by this session has it; otherwise the message is still for an
+ * agent of the run (the pause holds it) but for none in particular.
+ */
 const recipientOf = (run, input) => {
   const to = String(input.to ?? input.recipient ?? "");
-  const row = db.prepare("SELECT id, agent_id FROM delegations WHERE run_id = ? AND (agent_id = ? OR agent_name = ?) ORDER BY started_at DESC LIMIT 1").get(run.id, to, to);
-  if (row) return { kind: "subagent", id: row.agent_id, delegation: row.id };
+  const exact = to ? db.prepare("SELECT id FROM delegations WHERE run_id = ? AND agent_id = ?").all(run.id, to) : [];
+  if (exact.length) return { kind: "subagent", id: to, delegation: exact.length === 1 ? exact[0].id : null };
   // An agent this run saw working, even if its launch failed and no PostToolUse named it.
   if (to && db.prepare("SELECT 1 FROM events WHERE run_key = ? AND type IN ('activation.observed','receiver.stopped') AND detail = ?").get(run.run_key, to)) return { kind: "subagent", id: to, delegation: null };
+  const named = to ? db.prepare("SELECT d.id, d.agent_id, o.session_id FROM delegations d LEFT JOIN operations o ON o.tool_use_id = d.id AND o.run_id = d.run_id WHERE d.run_id = ? AND d.agent_name = ?").all(run.id, to) : [];
+  if (named.length) {
+    const here = named.filter((r) => r.session_id === session);
+    return here.length === 1 ? { kind: "subagent", id: here[0].agent_id, delegation: here[0].id } : { kind: "subagent", id: null, delegation: null };
+  }
   if (to === "*") return { kind: "broadcast", id: null, delegation: null };
   return { kind: to === "main" || /^(uds|bridge|session):/.test(to) ? "other" : "ambiguous", id: null, delegation: null };
 };
@@ -338,6 +372,7 @@ if (name === "UserPromptSubmit" && command?.[1] === "mate-start") {
   const op = () => db.prepare("SELECT * FROM operations WHERE session_id = ? AND tool_use_id = ?").get(session, delegation);
   const task = (d) => /^\s*(T\d+)\b/.exec(d ?? "")?.[1] ?? null;
   const prompt = String(event.prompt_id ?? now);
+  const caller = event.agent_id ? `agent:${event.agent_id}` : "coordinator";
   const pause = () => {
     set(run, { status: "paused", paused_at: now, waiting: null });
     record(run.run_key, "run.paused", { id: run.pause_requested_at });
@@ -350,6 +385,8 @@ if (name === "UserPromptSubmit" && command?.[1] === "mate-start") {
     const to = calls === "SendMessage" ? recipientOf(run, tool) : { kind: "subagent", id: null, delegation };
     db.prepare("INSERT OR IGNORE INTO operations (session_id, tool_use_id, run_id, tool, caller, delegation_id, recipient, recipient_kind, admission, requested_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
       .run(session, delegation, run.id, calls, event.agent_id ? String(event.agent_id) : null, to.delegation, to.id, to.kind, admission, now);
+    const label = labelOf(calls === "SendMessage" ? tool.summary : tool.description);
+    if (label) decide(run, "label", `${session}:${delegation}`, { object: delegation, result: label, actor: caller, origin: "declared" });
     return to;
   };
   const launch = () => db.prepare("INSERT OR IGNORE INTO delegations (id, run_id, agent, task, status, started_at, agent_name) VALUES (?,?,?,?,'running',?,?)")
@@ -396,9 +433,15 @@ if (name === "UserPromptSubmit" && command?.[1] === "mate-start") {
     } else {
       const to = calls === "SendMessage" ? recipientOf(run, tool) : null;
       // Control messages (structured, like a shutdown request) and other destinations are not work for this run.
-      const work = !to || ((to.kind === "subagent" || to.kind === "broadcast") && !(tool.message && typeof tool.message === "object" && tool.message.type));
-      const why = work ? blocked(run) : null;
+      const exempt = !to ? null : to.kind === "other" ? "external_recipient" : to.kind === "ambiguous" ? "unidentified_recipient" : isControl(tool.message) ? "control_message" : null;
+      const stopped = blocked(run);
+      const why = exempt ? null : stopped;
       reserve(why ? "DENIED" : "PENDING");
+      // Recorded here, with the state that decided it: a later reader never has to guess the reason.
+      if (stopped) {
+        const reason = why ? (run.status === "paused_usage_limit" ? "usage_limit" : run.status === "paused" ? "paused" : "pause_requested") : exempt;
+        decide(run, "policy", `${session}:${delegation}`, { object: delegation, result: why ? "denied" : "allowed", reason, actor: "hook" });
+      }
       if (why) {
         deny(why);
         record(run.run_key, calls === "SendMessage" ? "message.denied" : "delegation.denied", { agent: clip(tool.subagent_type, 80) || null, task: task(tool.description), detail: calls === "SendMessage" ? null : clip(tool.description, 200), id: `${session}:${delegation}` });
@@ -445,7 +488,9 @@ if (name === "UserPromptSubmit" && command?.[1] === "mate-start") {
       }
     }
     set(run, { waiting: null });
+    readRelations(run);
   } else if (name === "StopFailure") {
+    readRelations(run);
     const why = clip(event.error ?? event.matcher ?? "api_error", 80);
     const quota = /rate_limit|billing/.test(why);
     if (quota) set(run, { status: "paused_usage_limit", reason: clip(event.error_details ?? event.last_assistant_message ?? why, 400) });
@@ -456,6 +501,7 @@ if (name === "UserPromptSubmit" && command?.[1] === "mate-start") {
     if (!quota) close(run, "partial", `Interrupted: ${why}.`);
   } else if (name === "Stop") {
     applyTranscript(run, transcript);
+    readRelations(run);
     if (Array.isArray(event.background_tasks)) settleIdle(run, new Set(event.background_tasks.map((t) => String(t.id ?? t.task_id ?? t.agent_id ?? ""))));
     const text = plan(run);
     // Work still in the background means the turn ended, not the loop.
@@ -473,6 +519,7 @@ if (name === "UserPromptSubmit" && command?.[1] === "mate-start") {
     else set(run, {});
   } else if (name === "SessionEnd") {
     // The process is ending: nothing it started goes on.
+    readRelations(run);
     const open = run.status === "running" && (running(run) || pauseBlockers(db, run).some((b) => b !== "turn_open"));
     closeOperations("session_id = ?", [session], "session_end");
     if (run.status === "running") {

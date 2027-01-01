@@ -212,6 +212,7 @@ export function ExecutionView({ root, onOpenClaude }: { root: string; onOpenClau
       {controls.pause === "old_hook" && <Install root={root} />}
       {run.status === "pause_requested" && <p className="small">{t("Pausa sin confirmar: {why}. No se aceptan delegaciones ni mensajes nuevos a los agentes de esta corrida.", { why: snap.pauseBlockers.map((b) => BLOCKER[b]()).join("; ") || t("se confirma al próximo cierre de turno") })}</p>}
       <p className="muted small">{t("Cobertura del hook: {state}", { state: COVERAGE[snap.coverage.state]() })}{snap.coverage.setup === "disabled" ? ` · ${t("los hooks están deshabilitados en este proyecto")}` : ""}</p>
+      {(run.status === "pause_requested" || run.status === "paused") && <p className="muted small">{t("La pausa alcanza a las delegaciones y a los mensajes para agentes de esta corrida; no a otros destinatarios.")}</p>}
       {snap.coverage.ambiguousRecipient && <p className="small ex-warn">{t("Hubo mensajes a destinos que no se pudieron identificar: la pausa no los cubre.")}</p>}
       {snap.coverage.errors > 0 && <p className="small ex-warn">{t("El hook registró {n} errores en esta corrida: puede faltar información.", { n: snap.coverage.errors })}</p>}
       {life.silent && <p className="small ex-warn">{t("Sin actividad hace {age}. No se sabe si terminó o falló.", { age: age(now - (life.lastSignalAt ?? now)) })}</p>}

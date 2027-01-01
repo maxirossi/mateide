@@ -50,11 +50,47 @@ const TURN = "('run.started','run.resumed','turn.started','turn.ended','delegati
 export function pauseBlockers(db, run) {
   const one = (sql, ...args) => !!db.prepare(sql).get(...args);
   const out = [];
-  if (one("SELECT 1 FROM delegations WHERE run_id = ? AND status = 'running'", Number(run.id))) out.push("agent_running");
+  // A launch still open is an agent at work; only an open message is a reactivation.
+  if (one("SELECT 1 FROM delegations WHERE run_id = ? AND status = 'running'", Number(run.id)) || one("SELECT 1 FROM operations WHERE run_id = ? AND activity = 'open' AND tool != 'SendMessage'", Number(run.id))) out.push("agent_running");
   if (one("SELECT 1 FROM operations WHERE run_id = ? AND admission = 'PENDING'", Number(run.id))) out.push("call_pending");
-  if (one("SELECT 1 FROM operations WHERE run_id = ? AND activity = 'open'", Number(run.id))) out.push("agent_reactivated");
+  if (one("SELECT 1 FROM operations WHERE run_id = ? AND activity = 'open' AND tool = 'SendMessage'", Number(run.id))) out.push("agent_reactivated");
   if (one("SELECT 1 FROM operations WHERE run_id = ? AND tool = 'SendMessage' AND admission IN ('QUEUED','UNKNOWN') AND recipient_kind = 'subagent' AND ended_at IS NULL", Number(run.id))) out.push("message_unresolved");
   const last = db.prepare(`SELECT type FROM events WHERE run_key = ? AND type IN ${TURN} ORDER BY seq DESC LIMIT 1`).get(String(run.run_key));
   if (last?.type !== "turn.ended") out.push("turn_open");
   return out;
+}
+
+// ---- declarations: what the orchestrator says about its own calls. They describe; they never allow, pause or accept.
+
+/** Control messages recognised by their type. The SendMessage of Claude Code 2.1.358 takes only text, so none of these is verified there. */
+const CONTROL = new Set(["shutdown_request", "shutdown_response"]);
+export const isControl = (message) => !!message && typeof message === "object" && CONTROL.has(message.type);
+
+const LABEL = /^[A-Za-z][\w-]{0,15}$/;
+/** The `[mate:C2]` tag of a call, taken from its description or summary. Nothing else of that text is kept here. */
+export const labelOf = (text) => /\[mate:([A-Za-z][\w-]{0,15})\]/.exec(String(text ?? ""))?.[1] ?? null;
+
+export const RELATIONS_LIMIT = 64_000;
+/** The valid records of a relations.jsonl. A line that does not fit the contract is counted and dropped whole. */
+export function parseRelations(text) {
+  const records = [];
+  let rejected = 0;
+  for (const line of String(text).slice(0, RELATIONS_LIMIT).split("\n").slice(0, 200)) {
+    if (!line.trim()) continue;
+    let r;
+    try {
+      r = JSON.parse(line);
+    } catch {
+      rejected++;
+      continue;
+    }
+    const call = r?.type === "finding" ? r.source : r?.call;
+    const result = r?.type === "verification" ? r.result : null;
+    const id = (v) => typeof v === "string" && LABEL.test(v);
+    const ok = r?.v === 1 && ["finding", "correction", "verification"].includes(r.type) && id(r.type === "finding" ? r.id : r.finding) && id(call)
+      && (r.type !== "verification" || result === "passed" || result === "failed");
+    if (ok) records.push({ type: r.type, finding: String(r.type === "finding" ? r.id : r.finding), call: String(call), result });
+    else rejected++;
+  }
+  return { records, rejected };
 }

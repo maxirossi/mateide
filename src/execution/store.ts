@@ -155,7 +155,8 @@ export function snapshot(root: string, key: string, sinceSeq: number, analysisOf
     });
 
     const recorded: ExecEvent[] = all.map((e) => ({
-      id: `h${e.seq}`, seq: Number(e.seq), at: ms(e.at), type: String(e.type), agent: str(e.agent), task: str(e.task), detail: e.detail ? redact(String(e.detail)) : null, evidence: null,
+      id: `h${e.seq}`, seq: Number(e.seq), at: ms(e.at), type: String(e.type), agent: str(e.agent), task: str(e.task), // For these two the detail is the agent's internal id, kept to match recipients: it says nothing on screen.
+      detail: e.detail && e.type !== "receiver.stopped" && e.type !== "activation.observed" ? redact(String(e.detail)) : null, evidence: null,
     }));
     const tests: ExecEvent[] = analyses.flatMap((a) => a.tests.map((t) => ({
       id: `test:${a.sessionId}:${t.at}:${t.runner}:${t.by}`, seq: 0, at: t.at, type: "tests.observed", agent: t.by, task: null, detail: `${t.passed}/${t.total}`, evidence: `${t.runner} · ${a.sessionId.slice(0, 8)}`,

@@ -29,6 +29,8 @@ const HOOK_FILES = ["mate-state.mjs", "mate-hook.mjs"];
 /** Earlier versions of MateIDE's own files: a copy nobody edited is brought up to date, anything else is left alone. */
 const OUTDATED = new Set(["8e6eb61fec4cc1c2c322ff8d336ab448dd87abc96cd7ffa26dd51181fab54ede", "969aef900e4869406fe9bfd34ac3eb8a7fc3d212ff6f4f6c921db796f44a7f6e",
   "fd1a45106036db71b5c70bc8be2a6b2e65a4c7375fe73f521d19ad835904bc81",
+  // M5.2: the hook, its module and mate-start.
+  "4112f1d085e35297f007e0371425e96e9b9f9dfbdef6732c18874e1b94eb3e4e", "73a9754833a085619ad790577516a1b4ca216d47a337b35c9e7ce30f70084735", "c753fb72071be9d51aa4a72115680639f710dac66b61d249a14714e238e6ef7a",
   "7c940f631da385f5f9914a29b96bf0baaf5a847fced4a93553e68c5eee293788", "74d5e0b8ba967712b10505dbd2f0f3b3ccec87ab174f40c1ad087da54052ce0a", "4c7a2f918370549aee7ae6ef0c24e844cdf3ed3c0009ff0c525d857045ead515"]);
 
 export type InstallResult = { ok: true; created: string[]; kept: string[] } | { ok: false; error: string };

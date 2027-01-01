@@ -22,6 +22,13 @@ $ARGUMENTS
 
 MateIDE checks it against the commands that actually ran; a number you cannot show makes the run "validation incomplete". Anything untested or unfinished goes in `pendingIssues`.
 
+MateIDE can show which finding each correction answers, but only if you say so. It is optional, it changes no permission or result, and you never guess it:
+- Put a tag like `[mate:C1]`, unique in this run, in the `description` of an Agent call (after the task id) or in the `summary` of a SendMessage you want to refer to.
+- Append one JSON line per fact to `.mateide/runs/<run-id>/relations.jsonl`, with ids and no prose:
+  - `{"v":1,"type":"finding","id":"F1","source":"C1"}` — the call whose answer reported finding F1.
+  - `{"v":1,"type":"correction","finding":"F1","call":"C2"}` — the call where you asked to fix F1. A question about F1 is not a correction.
+  - `{"v":1,"type":"verification","finding":"F1","call":"C3","result":"passed"}` — or `"failed"`: the call that checked F1 and what it answered.
+
 If a delegation is denied because a pause was requested, do not do that work yourself: end your turn.
 
 Rules: never run `claude` or call an AI API from a command; never suggest or enable usage credits, API keys or another provider. If you are told the usage limit was reached, stop: the person continues with `/mate-resume`.

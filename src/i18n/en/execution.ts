@@ -53,6 +53,7 @@ export default {
   "observado en esta corrida": "observed in this run",
   "configurado, todavía sin observar": "configured, not observed yet",
   "Cobertura del hook: {state}": "Hook coverage: {state}",
+  "La pausa alcanza a las delegaciones y a los mensajes para agentes de esta corrida; no a otros destinatarios.": "The pause covers delegations and messages to this run's agents; not other recipients.",
   "los hooks están deshabilitados en este proyecto": "hooks are disabled in this project",
   "Hubo mensajes a destinos que no se pudieron identificar: la pausa no los cubre.": "Some messages went to recipients that could not be identified: the pause does not cover them.",
   "El hook registró {n} errores en esta corrida: puede faltar información.": "The hook logged {n} errors in this run: information may be missing.",
