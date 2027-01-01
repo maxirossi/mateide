@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { mergeEvents, type ExecEvent } from "../execution/model.ts";
 import type { ControlResult, RunStatus, RunSummary, Snapshot, Unavailable } from "../execution/store.ts";
 import { locale, t } from "../i18n/index.ts";
+import { TraceGraph } from "./TraceGraph";
 
 const POLL_MS = 2000;
 
@@ -79,7 +80,7 @@ function Metric({ label, children }: { label: string; children: React.ReactNode 
   );
 }
 
-const TABS = [["summary", () => t("Resumen")], ["plan", () => t("Plan de tareas")], ["events", () => t("Eventos")]] as const;
+const TABS = [["summary", () => t("Resumen")], ["plan", () => t("Plan de tareas")], ["events", () => t("Eventos")], ["graph", () => t("Grafo")]] as const;
 
 export function ExecutionView({ root, onOpenClaude }: { root: string; onOpenClaude: (command: string) => void }) {
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
@@ -94,6 +95,8 @@ export function ExecutionView({ root, onOpenClaude }: { root: string; onOpenClau
   const [offline, setOffline] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [billing, setBilling] = useState(false);
+  const [onlyFile, setOnlyFile] = useState(false);
+  const [imported, setImported] = useState(false);
   const since = useRef(0);
   const key = runs?.find((r) => r.key === picked)?.key ?? runs?.[0]?.key ?? "";
 
@@ -157,6 +160,7 @@ export function ExecutionView({ root, onOpenClaude }: { root: string; onOpenClau
         <h1>{t("Ejecución")}</h1>
         <p className="muted">{t("Todavía no hay corridas en este proyecto. Instalá el modo nativo y escribí /mate-start seguido del pedido en Claude Code.")}</p>
         <Install root={root} />
+        {onlyFile ? <TraceGraph root={root} runKey="" onClose={() => setOnlyFile(false)} /> : <div className="auto-row"><button onClick={() => setOnlyFile(true)}>{t("Abrir un grafo exportado")}</button></div>}
       </div>
     );
   if (!snap) return <div className="detail"><h1>{t("Ejecución")}</h1><p className="muted">{offline ? t("Sin conexión con los datos de la corrida.") : t("Cargando…")}</p></div>;
@@ -187,8 +191,8 @@ export function ExecutionView({ root, onOpenClaude }: { root: string; onOpenClau
   );
 
   return (
-    <div className="detail ex">
-      <div className="ex-head">
+    <div className={`detail ex${tab === "graph" ? " ex-graph" : ""}`}>
+      {!imported && <><div className="ex-head">
         <div>
           <h1>{root.split(/[\\/]/).at(-1)}</h1>
           <div className="muted small mono">{t("rama {branch} · {run} · {provider}", { branch: run.branch ?? t("Sin datos"), run: run.key, provider: run.provider })}</div>
@@ -217,9 +221,9 @@ export function ExecutionView({ root, onOpenClaude }: { root: string; onOpenClau
       {snap.coverage.errors > 0 && <p className="small ex-warn">{t("El hook registró {n} errores en esta corrida: puede faltar información.", { n: snap.coverage.errors })}</p>}
       {life.silent && <p className="small ex-warn">{t("Sin actividad hace {age}. No se sabe si terminó o falló.", { age: age(now - (life.lastSignalAt ?? now)) })}</p>}
       {run.reason && <p className="muted small auto-wrap">{run.reason}</p>}
-      {note && <p className="small" role="alert">{note}</p>}
+      {note && <p className="small" role="alert">{note}</p>}</>}
 
-      <div className="card pad">
+      {tab !== "graph" && <div className="card pad">
         <div className="ex-metrics">
           <Metric label={t("Progreso del plan")}>{m.total ? `${m.done}/${m.total} · ${m.percent} %` : none()}</Metric>
           <Metric label={t("Tiempo activo")}>{m.activeMs === null ? none() : clock(m.activeMs)}</Metric>
@@ -236,12 +240,12 @@ export function ExecutionView({ root, onOpenClaude }: { root: string; onOpenClau
           {" · "}
           {approval.approved ? t("Aprobación final: sí") : t("Aprobación final: pendiente ({why})", { why: approval.missing.join("; ") })}
         </div>
-      </div>
+      </div>}
 
-      <div className="card pad">
+      {tab !== "graph" && <div className="card pad">
         <span className="muted small">{t("Tarea en curso")}</span>
         <div><b>{m.currentTask ?? t("Sin datos")}</b></div>
-      </div>
+      </div>}
 
       <div className="ex-tabs" role="tablist">
         {TABS.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "active" : ""} onClick={() => setTab(id)}>{label()}{id === "plan" && dirty ? " •" : ""}</button>)}
@@ -321,6 +325,8 @@ export function ExecutionView({ root, onOpenClaude }: { root: string; onOpenClau
       )}
 
       {tab === "events" && <div className="card pad">{eventList(events.slice().reverse())}</div>}
+      {/* Keyed by project and run: nothing of one graph is carried to another. */}
+      {tab === "graph" && <TraceGraph key={`${root}\0${key}`} root={root} runKey={key} onImported={setImported} coverage={[t("Cobertura del hook: {state}", { state: COVERAGE[snap.coverage.state]() }), snap.coverage.ambiguousRecipient ? t("alcance parcial") : ""].filter(Boolean).join(" · ")} />}
     </div>
   );
 }

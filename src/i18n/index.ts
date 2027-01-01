@@ -8,10 +8,11 @@ import tools from "./en/tools.ts";
 import backend from "./en/backend.ts";
 import autonomous from "./en/autonomous.ts";
 import execution from "./en/execution.ts";
+import graph from "./en/graph.ts";
 
 export type Lang = "es" | "en";
 
-const EN: Record<string, string> = { ...shell, ...panels, ...work, ...tools, ...backend, ...autonomous, ...execution };
+const EN: Record<string, string> = { ...shell, ...panels, ...work, ...tools, ...backend, ...autonomous, ...execution, ...graph };
 const listeners = new Set<() => void>();
 let lang: Lang = "es";
 

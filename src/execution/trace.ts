@@ -46,6 +46,8 @@ type Row = Record<string, unknown>;
 export function traceRun(root: string, key: string): Trace | null {
   const db = new DatabaseSync(join(root, ".mateide", "native", "state.sqlite"), { readOnly: true });
   try {
+    // One read transaction: the hook cannot commit between two of these queries, so they describe the same moment.
+    db.exec("PRAGMA busy_timeout = 3000; BEGIN");
     const table = (name: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE name = ?").get(name);
     const run = db.prepare("SELECT * FROM runs WHERE run_key = ?").get(key) as Row | undefined;
     if (!run) return null;

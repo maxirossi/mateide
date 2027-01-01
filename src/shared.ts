@@ -554,6 +554,9 @@ export interface MateApi {
   /** Autonomous Mode (experimental). Every other ai* call is refused while it is disabled. */
   nativeState(cwd: string): Promise<import("./claudeNative/project.ts").NativeState>;
   executionList(root: string): Promise<import("./execution/store.ts").RunSummary[]>;
+  executionTrace(root: string, key: string): Promise<{ ok: true; trace: import("./execution/traceView.ts").LoadedTrace } | { ok: false; error: string; detail?: string }>;
+  executionImportTrace(): Promise<{ ok: true; trace: import("./execution/traceView.ts").LoadedTrace; name: string } | { ok: false; error: string; detail?: string } | null>;
+  executionExportTrace(trace: import("./execution/traceView.ts").LoadedTrace, request: { format: "json" | "mermaid"; view: boolean; filter: import("./execution/traceView.ts").Filter }): Promise<{ ok: boolean; error?: string } | null>;
   executionSnapshot(root: string, key: string, sinceSeq: number): Promise<import("./execution/store.ts").Snapshot | null>;
   executionPause(root: string, key: string): Promise<import("./execution/store.ts").ControlResult>;
   executionCancelPause(root: string, key: string): Promise<import("./execution/store.ts").ControlResult>;
