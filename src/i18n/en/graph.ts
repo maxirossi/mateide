@@ -1,6 +1,11 @@
 // The coordination graph of the Execution view. Spanish text is the key.
 export default {
   "abierta": "open",
+  "1 delegación": "1 delegation",
+  "1 llamada": "1 call",
+  "1 activación": "1 activation",
+  "1 relación dentro de grupos cerrados": "1 relation inside closed groups",
+  "Filtros activos: 1 relación oculta": "Filters on: 1 relation hidden",
   "Abrir un grafo exportado": "Open an exported graph",
   "Aceptación humana": "Human acceptance",
   "Activación": "Activation",

@@ -18,7 +18,7 @@ let lang: Lang = "es";
 
 export const toLang = (v: unknown): Lang => (v === "en" ? "en" : "es");
 export const getLang = (): Lang => lang;
-export const locale = (): string => (lang === "en" ? "en-US" : "es-AR");
+export const locale = (): string => (lang === "en" ? "en-US" : "es-AR-u-hc-h23");
 
 export function setLang(next: Lang): void {
   if (next === lang) return;

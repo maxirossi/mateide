@@ -37,6 +37,7 @@ const VALUES: Record<string, () => string> = {
   coordinator: () => t("Coordinador"), hook: () => t("Hook"), subagent: () => t("Subagente"), person: () => t("Persona"), broadcast: () => t("todos"), other: () => t("otro"), ambiguous: () => t("ambiguo"),
   verification_pending: () => t("Verificación pendiente"), declared_passed: () => t("Aprobación declarada, sin evidencia independiente"), declared_failed: () => t("Falla declarada"), conflicting: () => t("Veredictos contradictorios"),
   declared: () => t("declarado"), technically_finished: () => t("fin técnico"), decision: () => t("decisión"), instruction: () => t("instrucción"), running: () => t("en curso"), done: () => t("terminada"), interrupted: () => t("interrumpida"), cancelled: () => t("cancelada"),
+  finished: () => t("cerrada"), paused_usage_limit: () => t("límite del plan"),
 };
 const WHY_PENDING: Record<string, () => string> = {
   call_unknown: () => t("no hay ninguna llamada con esa etiqueta"), label_not_unique: () => t("la etiqueta la usan varias llamadas"), check_did_not_run: () => t("la verificación no llegó a ejecutarse"),
@@ -44,6 +45,7 @@ const WHY_PENDING: Record<string, () => string> = {
 };
 const word = (v: string | null | undefined) => (v ? (VALUES[v]?.() ?? v) : "");
 const when = (at: string | null | undefined) => (at && !Number.isNaN(Date.parse(at)) ? new Date(at).toLocaleString(locale()) : null);
+const counted = (n: number, one: string, many: string) => (n === 1 ? one : many);
 const evidence = (v: string | null | undefined) => v ?? t("Sin evidencia");
 
 const titleOf = (n: Node) => (n.kind === "finding" ? n.code : n.kind === "actor" ? word(n.code) : n.kind === "call" ? (n.code === "Agent" ? "Agent" : n.code) : n.kind === "delegation" ? n.code : n.kind === "activation" || n.kind === "policy" ? word(n.code) : KIND[n.kind][1]());
@@ -67,7 +69,12 @@ function TraceNode({ data }: NodeProps<FlowNode<NodeData>>) {
   const kind = n?.kind ?? "delegation";
   const title = n ? titleOf(n) : `${v.group!.code} × ${v.counts.delegations}`;
   const counts = v.group && !v.expanded
-    ? [v.counts.delegations ? t("{n} delegaciones", { n: v.counts.delegations }) : "", t("{n} llamadas", { n: v.counts.calls }), t("{n} activaciones", { n: v.counts.activations }), v.counts.policies ? t("{n} decisiones", { n: v.counts.policies }) : ""].filter(Boolean).join(" · ")
+    ? [
+        v.counts.delegations ? counted(v.counts.delegations, t("1 delegación"), t("{n} delegaciones", { n: v.counts.delegations })) : "",
+        counted(v.counts.calls, t("1 llamada"), t("{n} llamadas", { n: v.counts.calls })),
+        counted(v.counts.activations, t("1 activación"), t("{n} activaciones", { n: v.counts.activations })),
+        v.counts.policies ? counted(v.counts.policies, t("1 decisión"), t("{n} decisiones", { n: v.counts.policies })) : "",
+      ].filter(Boolean).join(" · ")
     : "";
   const sub = counts || (n ? subtitleOf(n) : "");
   const bad = n && (n.data.admission === "DENIED" || n.data.admission === "REJECTED" || (n.kind === "policy" && n.code === "denied"));
@@ -275,12 +282,14 @@ function Graph({ root, runKey, coverage, onClose, onImported }: GraphProps) {
     if (trace && !expanded) setExpanded(initial(trace));
     // A delegation that appears while everything is open opens too; one the person closed stays closed.
   }, [trace, expanded, initial]);
-  const known = useRef(new Set<string>());
+  // Null until the first read: a run read before its first delegation has no group yet, and that one must open too.
+  const known = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!trace) return;
-    const fresh = [...groups.keys()].filter((id) => !known.current.has(id));
-    if (known.current.size && fresh.length && trace.nodes.length <= COLLAPSE_OVER) setExpanded((e) => new Set([...(e ?? []), ...fresh]));
-    for (const id of fresh) known.current.add(id);
+    const seen = known.current;
+    const fresh = [...groups.keys()].filter((id) => !seen?.has(id));
+    if (seen && fresh.length && trace.nodes.length <= COLLAPSE_OVER) setExpanded((e) => new Set([...(e ?? []), ...fresh]));
+    known.current = new Set([...(seen ?? []), ...fresh]);
   }, [trace, groups]);
 
   const edges = useMemo(() => (trace ? filterEdges(trace.edges, filter, revealed) : []), [trace, filter, revealed]);
@@ -381,7 +390,7 @@ function Graph({ root, runKey, coverage, onClose, onImported }: GraphProps) {
   /** Another source: nothing of the previous view applies to it. */
   const reset = () => {
     moved.current.clear();
-    known.current.clear();
+    known.current = null;
     fitted.current = false;
     setExpanded(null);
     setFilter(NO_FILTER);
@@ -529,8 +538,8 @@ function Graph({ root, runKey, coverage, onClose, onImported }: GraphProps) {
         <span>{file ? t("Fuente: archivo importado") : t("Fuente: corrida de este proyecto ({source})", { source: SOURCE[trace.source]() })}</span>
         <span>{t("Última lectura: {time}", { time: new Date(shown!.at).toLocaleTimeString(locale()) })}</span>
         <span>{t("Nodos visibles: {a} de {b} · relaciones: {c} de {d}", { a: visible!.nodes.length, b: trace.nodes.length, c: visible!.edges.length, d: trace.edges.length })}</span>
-        {visible!.inside > 0 && <span>{t("{n} relaciones dentro de grupos cerrados", { n: visible!.inside })}</span>}
-        {isFiltered(filter) && <span className="ex-warn">{t("Filtros activos: {n} relaciones ocultas", { n: trace.edges.length - edges.length })}</span>}
+        {visible!.inside > 0 && <span>{counted(visible!.inside, t("1 relación dentro de grupos cerrados"), t("{n} relaciones dentro de grupos cerrados", { n: visible!.inside }))}</span>}
+        {isFiltered(filter) && <span className="ex-warn">{counted(trace.edges.length - edges.length, t("Filtros activos: 1 relación oculta"), t("Filtros activos: {n} relaciones ocultas", { n: trace.edges.length - edges.length }))}</span>}
         {!file && coverage && <span>{coverage}</span>}
         <span>{t("Línea llena: verificada · a trazos: inferida · punteada: desconocida")}</span>
       </div>
